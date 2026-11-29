@@ -316,8 +316,9 @@ jobs:
             }
             Write-Host "verified $($installer.Name): $($signature.SignerCertificate.Subject)"
           }
-          if (-not (Test-Path -LiteralPath (Join-Path $env:QINGCLAW_WIN_OUTPUT 'nightly.yml'))) {
-            throw 'electron-builder produced no nightly.yml feed'
+          $feed = Join-Path $env:QINGCLAW_WIN_OUTPUT "$($env:QINGCLAW_CHANNEL).yml"
+          if (-not (Test-Path -LiteralPath $feed)) {
+            throw "electron-builder produced no $($env:QINGCLAW_CHANNEL).yml feed"
           }
 
       - name: Upload installer and feed to OSS
