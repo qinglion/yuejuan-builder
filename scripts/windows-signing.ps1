@@ -34,7 +34,11 @@ function Get-SignableFiles {
     [string[]]$AllowedExtensions
   )
 
-  return @(Get-ChildItem -LiteralPath $Root -Recurse -File |
+  # SSL.com batch_sign accepts at most 100 files per job, while
+  # resources/app.asar.unpacked holds hundreds of third-party binaries that
+  # Windows does not need re-signed. Sign the application's own root
+  # executables and DLLs here; the NSIS installer is signed separately.
+  return @(Get-ChildItem -LiteralPath $Root -File |
     Where-Object { $AllowedExtensions -contains $_.Extension.ToLowerInvariant() } |
     Sort-Object FullName)
 }
