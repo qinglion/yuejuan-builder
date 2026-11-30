@@ -102,6 +102,9 @@ jobs:
     name: Package ${{ matrix.target }}
     needs: request
     strategy:
+      # OfficeKit cannot convert on arm64 and x64 at the same time; serialize
+      # the matrix so the two legs never run their Office round trip together.
+      max-parallel: 1
       fail-fast: false
       matrix:
         include:
