@@ -261,8 +261,12 @@ jobs:
           VSCODE_ARCH: ${{ matrix.arch }}
         run: bash "${GITHUB_WORKSPACE}/scripts/qingclaw/upload-desktop.sh"
 
+      # Retention feeds the manual aggregate-republish path and runs after the
+      # OSS publication above, so a GitHub artifact outage must not fail a build
+      # whose installers are already live.
       - name: Retain signed package for aggregate publication
         if: ${{ always() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: qingclaw-build-${{ inputs.version }}-${{ matrix.target }}
@@ -272,6 +276,7 @@ jobs:
 
       - name: Retain packaging diagnostics
         if: ${{ always() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: qingclaw-macos-logs-${{ inputs.version }}-${{ matrix.target }}

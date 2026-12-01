@@ -346,8 +346,10 @@ jobs:
           VSCODE_ARCH: x64
         run: bash "${GITHUB_WORKSPACE}/scripts/qingclaw/upload-desktop-windows.sh"
 
+      # Diagnostics only: the installer and feed already reached OSS above.
       - name: Retain Windows artifacts
         if: ${{ always() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: qingclaw-windows-${{ inputs.version }}
