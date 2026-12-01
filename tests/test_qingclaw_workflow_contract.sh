@@ -140,3 +140,21 @@ if [[ "${win_helper_line}" -ge "${win_package_line}" ]]; then
   echo 'the Windows helper must be staged before the unsigned win-unpacked build' >&2
   exit 1
 fi
+
+# The installer paints its own controls, so its palette is a patch over upstream sources.
+installer_patch='scripts/qingclaw/patches/dsh-installer-ui.patch'
+test -f "${installer_patch}"
+grep -Fq 'dsh-installer-ui.patch' "${windows_workflow}"
+if ! grep -Fq 'git apply --check "${patch}"' "${windows_workflow}"; then
+  echo 'the installer theme patch must be checked before it is applied' >&2
+  exit 1
+fi
+installer_line="$(grep -n 'name: Apply QingClaw installer theme' "${windows_workflow}" | head -1 | cut -d: -f1)"
+if [[ -z "${installer_line}" || "${installer_line}" -ge "${win_package_line}" ]]; then
+  echo 'the installer theme patch must be applied before the Windows package build' >&2
+  exit 1
+fi
+if ! grep -Fq '0xFF48707A' "${installer_patch}"; then
+  echo 'the installer theme patch must carry the QingClaw palette' >&2
+  exit 1
+fi

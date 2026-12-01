@@ -117,6 +117,17 @@ jobs:
         shell: bash
         run: git apply "${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-packaging.patch"
 
+      - name: Apply QingClaw installer theme
+        working-directory: qingclaw-dsh
+        shell: bash
+        # The installer paints its own controls; this carries the QingClaw palette into
+        # the NSIS theme and the native progress page while the checkout keeps the
+        # upstream installer sources. A drifted patch fails here, before packaging.
+        run: |
+          patch="${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-installer-ui.patch"
+          git apply --check "${patch}"
+          git apply "${patch}"
+
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:

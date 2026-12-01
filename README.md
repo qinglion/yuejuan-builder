@@ -111,6 +111,19 @@ qingclaw/<quality>/desktop/
 QINGCLAW_MACOS_SIGNING_IDENTITY=公司名称 (TEAMID)
 ```
 
+### 安装器视觉
+
+Windows 安装器自己绘制控件，配色与版式写在上游的 `apps/desktop/installer/theme.nsh` 与
+`apps/desktop/installer/window-frame.cpp` 里。Windows 工作流在 `dsh-packaging.patch` 之后应用
+`scripts/qingclaw/patches/dsh-installer-ui.patch`：欢迎页的按钮、悬停态、进度条与安装进度页的
+自绘控件都取青狮龙虾的墨色（slate `#48707A`、teal `#4BB6B0`），检出仍然保留上游安装器源码。
+补丁只在 Windows 工作流应用，macOS 打包不碰安装器。
+
+上游改动这两个文件会让 `git apply --check` 停住打包。此时在目标分支（`beta` 或 `release`）
+的检出里改好这两处，再用
+`git diff -- apps/desktop/installer/theme.nsh apps/desktop/installer/window-frame.cpp`
+生成本仓库的补丁；两个分支都要能干净应用。
+
 ### Computer Use helper
 
 macOS 与 Windows 工作流在依赖安装之后、桌面打包之前，从本次检出的 QingClaw 源码构建
