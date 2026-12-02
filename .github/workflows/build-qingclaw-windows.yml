@@ -182,17 +182,11 @@ jobs:
 
       - name: Install DSH dependencies
         working-directory: qingclaw-dsh
+        env:
+          # TypeScript follows real paths when resolving relative declarations. On Windows a hard link
+          # can resolve to a pnpm store hash instead of the package tree.
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD: copy
         run: pnpm install --frozen-lockfile
-
-      - name: Warm the module graph
-        working-directory: qingclaw-dsh
-        shell: bash
-        # Windows runners intermittently fail the Typert gate when the analysis reads
-        # a package's declarations for the first time. Resolving them here first keeps
-        # the build deterministic; remove once the analysis no longer depends on it.
-        run: |
-          node -e "require('typescript')"
-          (cd packages/interaction/action-cards && node -e "require.resolve('zod/package.json')")
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
