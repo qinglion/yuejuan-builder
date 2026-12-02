@@ -183,6 +183,16 @@ jobs:
         working-directory: qingclaw-dsh
         run: pnpm install --frozen-lockfile
 
+      - name: Warm the module graph
+        working-directory: qingclaw-dsh
+        shell: bash
+        # Windows runners intermittently fail the Typert gate when the analysis reads
+        # a package's declarations for the first time. Resolving them here first keeps
+        # the build deterministic; remove once the analysis no longer depends on it.
+        run: |
+          node -e "require('typescript')"
+          (cd packages/interaction/action-cards && node -e "require.resolve('zod/package.json')")
+
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
