@@ -1,0 +1,49 @@
+name: Diagnose Windows Typert
+on:
+  push:
+    branches: [diag/qingclaw-win-typert]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    name: Windows analysis ${{ matrix.replica }}
+    runs-on: windows-2022
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 72cd639b0d5b30fc9aea374392068d27b526edb6
+          path: qingclaw-dsh
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.9.0'
+      - run: |
+          corepack enable
+          corepack prepare pnpm@11.28.5 --activate
+      - name: Match branded checkout and install the release lockfile
+        shell: bash
+        working-directory: qingclaw-dsh
+        run: |
+          git apply ../scripts/qingclaw/patches/dsh-packaging.patch
+          git apply ../scripts/qingclaw/patches/dsh-installer-ui.patch
+          node scripts/qingclaw/brand-assets.mjs
+          pnpm install --frozen-lockfile
+          node -e "require('typescript')"
+          (cd packages/interaction/action-cards && node -e "require.resolve('zod/package.json')")
+      - name: Run the real Host Typert generator and inspect its TypeScript Program
+        shell: bash
+        working-directory: qingclaw-dsh
+        run: |
+          cp ../scripts/qingclaw/diagnose-typert.cjs ./diagnose-typert.cjs
+          node diagnose-typert.cjs
+          pnpm exec tsx scripts/generate-typert.ts
