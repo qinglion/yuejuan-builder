@@ -8,6 +8,8 @@ jobs:
   resolve:
     name: Windows analysis ${{ matrix.replica }}
     runs-on: windows-2022
+    env:
+      PNPM_CONFIG_PACKAGE_IMPORT_METHOD: copy
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -37,6 +39,7 @@ jobs:
           git apply ../scripts/qingclaw/patches/dsh-packaging.patch
           git apply ../scripts/qingclaw/patches/dsh-installer-ui.patch
           node scripts/qingclaw/brand-assets.mjs
+          test "$(pnpm config get package-import-method)" = copy
           pnpm install --frozen-lockfile
           node -e "require('typescript')"
           (cd packages/interaction/action-cards && node -e "require.resolve('zod/package.json')")
