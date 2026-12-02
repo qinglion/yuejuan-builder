@@ -1,0 +1,33 @@
+/** Check the two update configurations inside the final Windows x64 installer. */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const [installer] = process.argv.slice(2)
+const { QINGCLAW_DSH_ROOT, QINGCLAW_CHANNEL, QINGCLAW_WIN_UPDATE_URL } = process.env
+if (!installer || !QINGCLAW_DSH_ROOT || !QINGCLAW_WIN_UPDATE_URL || !['nightly', 'stable'].includes(QINGCLAW_CHANNEL)) {
+  throw new Error('Installer path, QINGCLAW_DSH_ROOT, QINGCLAW_WIN_UPDATE_URL and QINGCLAW_CHANNEL are required')
+}
+const desktopRequire = createRequire(resolve(QINGCLAW_DSH_ROOT, 'apps/desktop/package.json'))
+const { readAsarJson } = desktopRequire('app-builder-lib/out/asar/asar.js')
+const yaml = desktopRequire('js-yaml')
+
+const directory = await mkdtemp(join(tmpdir(), 'qingclaw-win-updater-'))
+try {
+  // Extract only the nested x64 payload and the two resource files. Read package.json in place inside ASAR.
+  const extract = (archive, entries) => execFileSync('7z', ['e', '-y', '-bso0', '-bsp0', `-o${directory}`, '--', archive, ...entries])
+  extract(resolve(installer), [join('$PLUGINSDIR', 'app-64.7z')])
+  extract(join(directory, 'app-64.7z'), [join('resources', 'app.asar'), join('resources', 'app-update.yml')])
+
+  const manifest = await readAsarJson(join(directory, 'app.asar'), 'package.json')
+  const feed = yaml.load(await readFile(join(directory, 'app-update.yml'), 'utf8'))
+  assert.equal(manifest.dshDesktopUpdateChannel, QINGCLAW_CHANNEL, 'app.asar/package.json dshDesktopUpdateChannel')
+  assert.equal(feed.channel, QINGCLAW_CHANNEL, 'app-update.yml channel')
+  assert.equal(feed.url, QINGCLAW_WIN_UPDATE_URL, 'app-update.yml url')
+  console.log(`Verified Windows installer update channel ${QINGCLAW_CHANNEL} at ${feed.url}`)
+} finally {
+  await rm(directory, { recursive: true, force: true })
+}

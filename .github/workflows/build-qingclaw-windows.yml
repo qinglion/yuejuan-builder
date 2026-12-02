@@ -54,6 +54,7 @@ jobs:
       QINGCLAW_DEPLOYMENT: ${{ inputs.deployment }}
       QINGCLAW_CHANNEL: ${{ inputs.channel }}
       QINGCLAW_QUALITY: ${{ inputs.deployment == 'production' && 'stable' || 'beta' }}
+      QINGCLAW_WIN_UPDATE_URL: https://d.qinglion.com/qingclaw/${{ inputs.deployment == 'production' && 'stable' || 'beta' }}/desktop/win-x64/
       DSH_PACKAGING_PRESET: ${{ inputs.deployment }}
       DSH_DESKTOP_UPDATE_CHANNEL: ${{ inputs.channel }}
       WIN_UNPACKED: ${{ github.workspace }}/qingclaw-dsh/apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked
@@ -267,7 +268,6 @@ jobs:
         shell: bash
         env:
           QINGCLAW_WIN_UNPACKED: ${{ env.WIN_UNPACKED }}
-          QINGCLAW_WIN_UPDATE_URL: https://d.qinglion.com/qingclaw/${{ inputs.deployment == 'production' && 'stable' || 'beta' }}/desktop/win-x64/
         run: node scripts/qingclaw/write-win-update-config.mjs
 
       - name: Prepare application payload for signing
@@ -312,7 +312,6 @@ jobs:
         env:
           DSH_PACKAGING_CONFIG_DIR: ${{ runner.temp }}/qingclaw-packaging
           DSH_DESKTOP_APP_ID: ${{ inputs.deployment == 'production' && 'com.qinglion.qingclaw' || 'com.qinglion.qingclaw.test' }}
-          QINGCLAW_WIN_UPDATE_URL: https://d.qinglion.com/qingclaw/${{ inputs.deployment == 'production' && 'stable' || 'beta' }}/desktop/win-x64/
           ES_USERNAME: ${{ secrets.ES_USERNAME }}
           ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
           CREDENTIAL_ID: ${{ secrets.CREDENTIAL_ID }}
@@ -336,6 +335,8 @@ jobs:
               throw "Invalid signature for $($installer.Name): $($signature.Status)"
             }
             Write-Host "verified $($installer.Name): $($signature.SignerCertificate.Subject)"
+            node scripts/qingclaw/verify-win-update-config.mjs $installer.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           $feed = Join-Path $env:QINGCLAW_WIN_OUTPUT "$($env:QINGCLAW_CHANNEL).yml"
           if (-not (Test-Path -LiteralPath $feed)) {
