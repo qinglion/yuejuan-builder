@@ -183,16 +183,6 @@ jobs:
         working-directory: qingclaw-dsh
         run: pnpm install --frozen-lockfile
 
-      - name: Diagnose typert inputs
-        working-directory: qingclaw-dsh
-        shell: bash
-        run: |
-          node -v
-          node -e "const ts=require('typescript');console.log('typescript', ts.version)"
-          (cd packages/interaction/action-cards && node -e "try{console.log('zod', require.resolve('zod/package.json'))}catch(e){console.log('zod resolve failed:', e.code)}")
-          ls packages/interaction/action-cards/node_modules 2>/dev/null | head -5 || echo 'no package-level node_modules'
-          ls node_modules/.pnpm 2>/dev/null | grep -i '^zod@' | head -3 || echo 'no zod in store'
-
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
