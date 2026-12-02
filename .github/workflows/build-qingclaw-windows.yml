@@ -259,9 +259,6 @@ jobs:
         env:
           DSH_PACKAGING_CONFIG_DIR: ${{ runner.temp }}/qingclaw-packaging
           TAR_OPTIONS: --force-local
-          # Serialize the workspace gates: Windows runners intermittently fail the
-          # Host Typert gate while the native-addon gate builds beside it.
-          DSH_GATE_CONCURRENCY: '1'
         run: >-
           pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:dir --
           --unsigned --build-version "${QINGCLAW_VERSION}"
