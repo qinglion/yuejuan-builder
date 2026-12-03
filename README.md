@@ -62,17 +62,9 @@ bash release.sh
 
 ## 青狮龙虾（QingClaw）
 
-青狮龙虾使用独立的手动工作流 `.github/workflows/build-qingclaw-macos.yml`。该工作流在
-GitHub 托管的 Intel 与 Apple Silicon macOS runner 上检出 `qinglion/qingclaw-dsh`，调用
-DSH 自己的签名、公证与更新清单命令，并在同一个 macOS job 内把产物上传到 OSS。
+macOS 和 Windows 分别通过 `.github/workflows/build-qingclaw-macos.yml` 和 `.github/workflows/build-qingclaw-windows.yml` 手动打包。两个入口都默认从 `qinglion/qingclaw-dsh` 的 `release` 分支构建，环境为 `production`，更新通道为 `stable`。`publish` 默认勾选，构建成功后会把安装包和更新清单上传到 OSS。仅验证构建时请取消勾选。
 
-正式版与测试版取自不同的分支：
-
-- `beta`：日常开发主线；测试构建（`deployment=test`、`nightly`）只接受它的提交；
-- `release`：正式环境分支，发布时把 `beta` 合并进来；生产构建（`deployment=production`、`stable`）只接受 `release` 分支或基于它的 `dsh-v*` tag；
-- `master`：只用于同步上游 `deepseek-ai/deepseek-harness`，不参与任何构建。
-
-工作流在打包前校验检出提交属于对应分支；正式版还要求 `dsh_ref` 就是 `release`（或 `dsh-v*` tag），否则拒绝使用发布凭据。
+正式构建接受 `release` 分支或指向该分支历史的 `dsh-v*` 标签。手动选择 `test` 时，源码提交须在 `beta` 分支历史中。工作流在使用发布凭据前完成校验。
 
 版本号沿用 `qingclaw-dsh` 清单里的 product version：正式版原样发布（首个正式版为 `0.2.3-alpha.2`）。同一 base 需要重发时递增后缀（`0.2.3-alpha.2.1`、`0.2.3-alpha.2.2`…），绝不复用已发布的版本号：electron-updater 用 semver 比较，同号不会触发更新，带版本号的安装包又是长期 immutable 缓存，重传同号对已安装用户无效。
 
@@ -82,17 +74,17 @@ DSH 自己的签名、公证与更新清单命令，并在同一个 macOS job �
 qingclaw/<quality>/desktop/
   qingclaw-<version>-macos-arm64.dmg
   qingclaw-<version>-macos-x64.dmg
-  arm64/nightly-mac.yml
+  arm64/<channel>-mac.yml
   arm64/qingclaw-<version>-mac-arm64.zip
   arm64/qingclaw-<version>-mac-arm64.zip.blockmap
-  x64/nightly-mac.yml
+  x64/<channel>-mac.yml
   x64/qingclaw-<version>-mac-x64.zip
   x64/qingclaw-<version>-mac-x64.zip.blockmap
 ```
 
-`<quality>` 测试为 `beta`、生产为 `stable`。客户端更新地址是
+正式构建的 `<quality>` 和 `<channel>` 均为 `stable`。客户端更新地址是
 `https://d.qinglion.com/qingclaw/<quality>/desktop/<arch>/`，electron-updater 读取目录下的
-`nightly-mac.yml`；官网读取同一个 YAML 的 `version`，再拼带版本号的 DMG 地址，因此不再需要
+`<channel>-mac.yml`；官网读取同一个 YAML 的 `version`，再拼带版本号的 DMG 地址，因此不再需要
 按版本配置环境变量。
 
 上传统一走 `utils.sh` 中的 `oss_upload_file`：ossutil 三次重试、`public-read` ACL、显式

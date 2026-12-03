@@ -12,22 +12,22 @@ on:
         required: true
         type: choice
         options:
-          - test
           - production
-        default: test
+          - test
+        default: production
       channel:
         description: 'electron-updater channel'
         required: true
         type: choice
         options:
-          - nightly
           - stable
+          - nightly
         default: stable
       dsh_ref:
         description: 'qinglion/qingclaw-dsh branch, tag, or commit'
         required: true
         type: string
-        default: beta
+        default: release
       test_release_id:
         description: 'Optional 32-char hex test deployment ID; generated from this run when blank'
         required: false
@@ -79,9 +79,7 @@ jobs:
           QINGCLAW_DEPLOYMENT: ${{ inputs.deployment }}
           QINGCLAW_DSH_REF: ${{ inputs.dsh_ref }}
         run: |
-          # Test builds follow beta; production builds the release branch, which only
-          # takes merges from beta at release time. master stays the upstream sync
-          # branch, so it never qualifies as a release source.
+          # Production builds use commits on release. Explicit test builds use commits on beta.
           if [[ "${QINGCLAW_DEPLOYMENT}" == "production" ]]; then
             trusted_ref='release'
             if [[ "${QINGCLAW_DSH_REF}" != "release" && "${QINGCLAW_DSH_REF}" != dsh-v* ]]; then

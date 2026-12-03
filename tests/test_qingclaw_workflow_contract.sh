@@ -132,6 +132,18 @@ if grep -Fq 'select-artifact.ts' "${workflow}"; then
   exit 1
 fi
 windows_workflow='.github/workflows/build-qingclaw-windows.yml'
+ruby -ryaml - "${workflow}" "${windows_workflow}" <<'RUBY'
+ARGV.each do |path|
+  config = YAML.load_file(path)
+  # Psych reads an unquoted GitHub Actions "on" key as YAML 1.1 true.
+  events = config['on'] || config.fetch(true)
+  inputs = events.fetch('workflow_dispatch').fetch('inputs')
+  { 'deployment' => 'production', 'channel' => 'stable', 'dsh_ref' => 'release' }.each do |name, expected|
+    actual = inputs.fetch(name).fetch('default')
+    abort "#{path}: expected #{name} to default to #{expected}, got #{actual.inspect}" unless actual == expected
+  end
+end
+RUBY
 grep -Fq 'dotnet publish' "${windows_workflow}"
 grep -Fq 'native/bin/win-x64' "${windows_workflow}"
 win_helper_line="$(grep -n 'native/bin/win-x64' "${windows_workflow}" | head -1 | cut -d: -f1)"
