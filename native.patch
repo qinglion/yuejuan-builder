@@ -527,3 +527,44 @@ index ea061c8356..7a0b40640a 100644
      foreach ($process in $processes) {
          if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
          $process.Dispose()
+diff --git a/apps/desktop/tests/windows-uninstall-data.cpp b/apps/desktop/tests/windows-uninstall-data.cpp
+index c2cca07e70..010c9aae7a 100644
+--- a/apps/desktop/tests/windows-uninstall-data.cpp
++++ b/apps/desktop/tests/windows-uninstall-data.cpp
+@@ -110,30 +110,30 @@ int wmain(int argc, wchar_t** argv) {
+     assert(UninstallPrepare(session, installation.c_str(), nullptr) == ERROR_SUCCESS);
+     File(installation + L"\\app.exe");
+     File(installation + L"\\uninstall.exe");
+-    File(installation + L"\\aux.log");
++    File(installation + L"\\auxiliary.log");
+     HANDLE mainFile = CreateFileW((installation + L"\\app.exe").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+     assert(mainFile != INVALID_HANDLE_VALUE);
+     assert(UninstallPayload(session, installation.c_str(), L"app.exe", L"uninstall.exe") == 1);
+     assert(Exists(installation + L"\\uninstall.exe"));
+-    assert(Exists(installation + L"\\aux.log"));
++    assert(Exists(installation + L"\\auxiliary.log"));
+     CloseHandle(mainFile);
+-    HANDLE auxiliary = CreateFileW((installation + L"\\aux.log").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
++    HANDLE auxiliary = CreateFileW((installation + L"\\auxiliary.log").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+     assert(auxiliary != INVALID_HANDLE_VALUE);
+     assert(UninstallPayload(session, installation.c_str(), L"app.exe", L"uninstall.exe") == 0);
+     assert(!Exists(installation + L"\\app.exe"));
+     assert(UninstallFinish(session, installation.c_str(), L"uninstall.exe") == 1);
+     assert(!Exists(installation + L"\\uninstall.exe"));
+-    assert(Exists(installation + L"\\aux.log"));
++    assert(Exists(installation + L"\\auxiliary.log"));
+     HANDLE reportFile = CreateFileW(report.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+     assert(reportFile != INVALID_HANDLE_VALUE);
+     char contents[16384]{};
+     DWORD length;
+     assert(ReadFile(reportFile, contents, sizeof(contents) - 1, &length, nullptr));
+     CloseHandle(reportFile);
+-    assert(strstr(contents, "aux.log"));
++    assert(strstr(contents, "auxiliary.log"));
+     assert(strstr(contents, "32"));
+     CloseHandle(auxiliary);
+-    assert(DeleteFileW((installation + L"\\aux.log").c_str()));
++    assert(DeleteFileW((installation + L"\\auxiliary.log").c_str()));
+     assert(DeleteFileW(report.c_str()));
+     assert(RemoveDirectoryW(installation.c_str()));
+ 

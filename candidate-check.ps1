@@ -68,4 +68,4 @@ if ($Mode -eq 'original') {
     return
 }
 if ((Test-Path $marker)) { throw 'Candidate launched the shortcut target' }
-if (-not $app -or -not $windows -or $app.CommandLine -notmatch '\s--updated(?:\s|$)' -or (Read-Registration).DisplayVersion -ne '0.2.3-alpha.2.5') { throw 'Upgrade did not relaunch the installed version with a visible window and --updated' }
+if (-not $app -or -not $windows -or -not ($app.CommandLine -match '\s--updated(?:\s|$)') -or (Read-Registration).DisplayVersion -ne '0.2.3-alpha.2.5') { throw 'Upgrade did not relaunch the installed version with a visible window and --updated' }
