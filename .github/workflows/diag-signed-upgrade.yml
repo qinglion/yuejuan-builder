@@ -2,6 +2,7 @@ name: Verify Windows signed upgrade
 on:
   push:
     branches: [diag/windows-update-20261205]
+    paths: ['.github/workflows/diag-signed-upgrade.yml']
 permissions:
   actions: read
   contents: read

@@ -1,0 +1,176 @@
+diff --git a/apps/desktop/installer/locales/de_DE.json b/apps/desktop/installer/locales/de_DE.json
+index aefac91fbb..7f8eea8600 100644
+--- a/apps/desktop/installer/locales/de_DE.json
++++ b/apps/desktop/installer/locales/de_DE.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Durchsuchen",
+     "INSTALLER_LAUNCH": "Jetzt starten",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness konnte nicht gestartet werden. Versuchen Sie es noch einmal oder deaktivieren Sie „Jetzt starten“ und schließen Sie das Installationsprogramm.",
++    "INSTALLER_RESTART_FAILED": "Das Update wurde installiert, aber die App konnte nicht gestartet werden. Öffnen Sie diese Datei, um sie manuell zu starten.",
+     "INSTALLER_UI_ERROR": "Das Installationsprogramm konnte sein Fenster nicht initialisieren. Schließen Sie es und versuchen Sie es erneut.",
+     "INSTALLER_THEME_ERROR": "Verwenden Sie /THEME=auto, /THEME=light oder /THEME=dark.",
+     "INSTALLER_FAILED": "Die Installation wurde nicht abgeschlossen. Schließen Sie dieses Installationsprogramm und versuchen Sie es erneut. Wenn das Problem weiterhin besteht, laden Sie das Installationsprogramm erneut herunter.",
+diff --git a/apps/desktop/installer/locales/en_US.json b/apps/desktop/installer/locales/en_US.json
+index 46473f800e..4b4425c82a 100644
+--- a/apps/desktop/installer/locales/en_US.json
++++ b/apps/desktop/installer/locales/en_US.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Browse",
+     "INSTALLER_LAUNCH": "Launch now",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness could not be launched. Retry, or clear Launch now and close the installer.",
++    "INSTALLER_RESTART_FAILED": "The update was installed, but the app could not start. Open this file to start it manually.",
+     "INSTALLER_UI_ERROR": "The installer could not initialize its window. Close it and try again.",
+     "INSTALLER_THEME_ERROR": "Use /THEME=auto, /THEME=light or /THEME=dark.",
+     "INSTALLER_FAILED": "Installation did not finish. Close this installer and retry. If the problem persists, download the installer again.",
+diff --git a/apps/desktop/installer/locales/es_ES.json b/apps/desktop/installer/locales/es_ES.json
+index 9f267f21dc..c3ceec09da 100644
+--- a/apps/desktop/installer/locales/es_ES.json
++++ b/apps/desktop/installer/locales/es_ES.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Examinar",
+     "INSTALLER_LAUNCH": "Lanzar ahora",
+     "INSTALLER_LAUNCH_FAILED": "No se pudo iniciar DeepSeek Harness. Vuelva a intentarlo o desmarque Iniciar ahora y cierre el instalador.",
++    "INSTALLER_RESTART_FAILED": "La actualización se ha instalado, pero la aplicación no se ha podido iniciar. Abra este archivo para iniciarla manualmente.",
+     "INSTALLER_UI_ERROR": "El instalador no pudo inicializar su ventana. Ciérralo y vuelve a intentarlo.",
+     "INSTALLER_THEME_ERROR": "Utilice /THEME=auto, /THEME=light o /THEME=dark.",
+     "INSTALLER_FAILED": "La instalación no terminó. Cierre este instalador y vuelva a intentarlo. Si el problema persiste, descargue el instalador nuevamente.",
+diff --git a/apps/desktop/installer/locales/fr_FR.json b/apps/desktop/installer/locales/fr_FR.json
+index 40936f4bbf..5a7463f864 100644
+--- a/apps/desktop/installer/locales/fr_FR.json
++++ b/apps/desktop/installer/locales/fr_FR.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Parcourir",
+     "INSTALLER_LAUNCH": "Lancez-vous maintenant",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness n'a pas pu être lancé. Réessayez ou désactivez Lancer maintenant et fermez le programme d'installation.",
++    "INSTALLER_RESTART_FAILED": "La mise à jour est installée, mais l’application n’a pas pu démarrer. Ouvrez ce fichier pour la lancer manuellement.",
+     "INSTALLER_UI_ERROR": "Le programme d'installation n'a pas pu initialiser sa fenêtre. Fermez-le et réessayez.",
+     "INSTALLER_THEME_ERROR": "Utilisez /THEME=auto, /THEME=light ou /THEME=dark.",
+     "INSTALLER_FAILED": "L'installation n'est pas terminée. Fermez ce programme d'installation et réessayez. Si le problème persiste, téléchargez à nouveau le programme d'installation.",
+diff --git a/apps/desktop/installer/locales/ja_JP.json b/apps/desktop/installer/locales/ja_JP.json
+index 785bafdd7b..7a169397b5 100644
+--- a/apps/desktop/installer/locales/ja_JP.json
++++ b/apps/desktop/installer/locales/ja_JP.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "参照",
+     "INSTALLER_LAUNCH": "今すぐ起動",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness を起動できませんでした。再試行するか、「今すぐ起動」のチェックを外してインストーラーを閉じてください。",
++    "INSTALLER_RESTART_FAILED": "更新をインストールしましたが、アプリを起動できませんでした。次のファイルを開いて手動で起動してください。",
+     "INSTALLER_UI_ERROR": "インストーラーのウィンドウを初期化できませんでした。閉じてから再試行してください。",
+     "INSTALLER_THEME_ERROR": "/THEME=auto、/THEME=light、/THEME=dark のいずれかを指定してください。",
+     "INSTALLER_FAILED": "インストールが完了しませんでした。インストーラーを閉じて再試行してください。問題が解決しない場合は、インストーラーを再度ダウンロードしてください。",
+diff --git a/apps/desktop/installer/locales/pt_BR.json b/apps/desktop/installer/locales/pt_BR.json
+index 90b3ed8b8e..622fa05817 100644
+--- a/apps/desktop/installer/locales/pt_BR.json
++++ b/apps/desktop/installer/locales/pt_BR.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Procurar",
+     "INSTALLER_LAUNCH": "Lançar agora",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness não pôde ser iniciado. Tente novamente ou desmarque Iniciar agora e feche o instalador.",
++    "INSTALLER_RESTART_FAILED": "A atualização foi instalada, mas o aplicativo não pôde ser iniciado. Abra este arquivo para iniciá-lo manualmente.",
+     "INSTALLER_UI_ERROR": "O instalador não conseguiu inicializar sua janela. Feche-o e tente novamente.",
+     "INSTALLER_THEME_ERROR": "Use /THEME=auto, /THEME=light ou /THEME=dark.",
+     "INSTALLER_FAILED": "A instalação não foi concluída. Feche este instalador e tente novamente. Se o problema persistir, baixe o instalador novamente.",
+diff --git a/apps/desktop/installer/locales/ru_RU.json b/apps/desktop/installer/locales/ru_RU.json
+index a1f9957dfd..df37cf5289 100644
+--- a/apps/desktop/installer/locales/ru_RU.json
++++ b/apps/desktop/installer/locales/ru_RU.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Обзор",
+     "INSTALLER_LAUNCH": "Запустить сейчас",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness не удалось запустить. Повторите попытку или снимите флажок «Запустить сейчас» и закройте программу установки.",
++    "INSTALLER_RESTART_FAILED": "Обновление установлено, но запустить приложение не удалось. Откройте этот файл, чтобы запустить его вручную.",
+     "INSTALLER_UI_ERROR": "Установщику не удалось инициализировать свое окно. Закройте его и попробуйте еще раз.",
+     "INSTALLER_THEME_ERROR": "Используйте /THEME=auto, /THEME=light или /THEME=dark.",
+     "INSTALLER_FAILED": "Установка не завершена. Закройте этот установщик и повторите попытку. Если проблема не устранена, загрузите установщик еще раз.",
+diff --git a/apps/desktop/installer/locales/zh_CN.json b/apps/desktop/installer/locales/zh_CN.json
+index 2f6a9bbec0..6e4e20827e 100644
+--- a/apps/desktop/installer/locales/zh_CN.json
++++ b/apps/desktop/installer/locales/zh_CN.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "选择",
+     "INSTALLER_LAUNCH": "立即启动",
+     "INSTALLER_LAUNCH_FAILED": "无法启动 DeepSeek Harness。请重试，或取消勾选立即启动后关闭安装程序。",
++    "INSTALLER_RESTART_FAILED": "更新已安装，但应用启动失败。请打开下列文件手动启动。",
+     "INSTALLER_UI_ERROR": "无法初始化安装窗口，请关闭后重试。",
+     "INSTALLER_THEME_ERROR": "主题参数须为 /THEME=auto、/THEME=light 或 /THEME=dark。",
+     "INSTALLER_FAILED": "安装未完成，请关闭安装程序后重试。如仍然失败，请重新下载安装包。",
+diff --git a/apps/desktop/installer/pages.nsh b/apps/desktop/installer/pages.nsh
+index 20c1cafbdd..df101f72e4 100644
+--- a/apps/desktop/installer/pages.nsh
++++ b/apps/desktop/installer/pages.nsh
+@@ -188,26 +188,47 @@ Function InstallerWelcomeLeave
+     ${EndIf}
+ FunctionEnd
+ 
++; Both completion paths launch the installed executable with the user's privileges.
++Function InstallerLaunchApplication
++    StrCpy $0 ""
++    ${If} ${isUpdated}
++        StrCpy $0 "--updated"
++    ${EndIf}
++    ClearErrors
++    ${If} ${UAC_IsAdmin}
++        ; An explicitly elevated installer launches through the user's shell.
++        ${StdUtils.ExecShellAsUser} $1 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$0"
++        ${If} $1 != "ok"
++        ${AndIf} $1 != "fallback"
++            SetErrors
++        ${EndIf}
++    ${Else}
++        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $0'
++    ${EndIf}
++FunctionEnd
++
++Function InstallerRestartApplication
++    Call InstallerLaunchApplication
++    ${If} ${Errors}
++        ; Directory promotion is complete. The update remains installed if launch fails.
++        CreateDirectory "$dshDirectoryLogDirectory"
++        ClearErrors
++        FileOpen $0 "$dshDirectoryLogDirectory\relaunch-failure.log" w
++        ${IfNot} ${Errors}
++            FileWriteUTF16LE /BOM $0 "Launch failed: $INSTDIR\${APP_EXECUTABLE_FILENAME}$\r$\n"
++            FileClose $0
++        ${EndIf}
++        MessageBox MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND "$(INSTALLER_RESTART_FAILED)$\r$\n$INSTDIR\${APP_EXECUTABLE_FILENAME}"
++        SetErrorLevel 2
++        Quit
++    ${EndIf}
++FunctionEnd
++
+ ; The completed page requests exit with the user's launch choice in $0.
+ Function InstallerFinishLeave
+     HideWindow
+     ${If} $0 == ${BST_CHECKED}
+-        StrCpy $0 ""
+-        ${If} ${isUpdated}
+-            StrCpy $0 "--updated"
+-        ${EndIf}
+-        ClearErrors
+-        ${If} ${UAC_IsAdmin}
+-            ; An explicitly elevated installer must still launch through the user's shell.
+-            ${StdUtils.ExecShellAsUser} $1 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$0"
+-            ${If} $1 != "ok"
+-            ${AndIf} $1 != "fallback"
+-                SetErrors
+-            ${EndIf}
+-        ${Else}
+-            ; Per-user installation can create the process without Explorer/shortcut dispatch.
+-            Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $0'
+-        ${EndIf}
++        Call InstallerLaunchApplication
+         ${If} ${Errors}
+             ShowWindow $HWNDPARENT 5
+             MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_LAUNCH_FAILED)"
+diff --git a/apps/desktop/scripts/windows-directory-installer.mjs b/apps/desktop/scripts/windows-directory-installer.mjs
+index 45c890712c..fe409d064e 100644
+--- a/apps/desktop/scripts/windows-directory-installer.mjs
++++ b/apps/desktop/scripts/windows-directory-installer.mjs
+@@ -39,6 +39,7 @@ export function directoryInstallSection(source) {
+ !insertmacro dshStageApplication`)
+   result = replaceOnce(result, '!insertmacro installApplicationFiles', 'Call dshPromoteDirectories\nIfErrors 0 +3\n  SetErrorLevel 2\n  Quit')
+   result = replaceOnce(result, '!ifdef UNINSTALLER_ICON\n  File /oname=uninstallerIcon.ico "${UNINSTALLER_ICON}"\n!endif\n', '')
++  result = replaceOnce(result, '  !insertmacro StartApp', '  Call InstallerRestartApplication')
+   // The staging macro uses the upstream installer macro, including its signed uninstaller.
+   return result
+ }

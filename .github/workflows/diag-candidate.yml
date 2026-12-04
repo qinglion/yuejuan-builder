@@ -1,0 +1,85 @@
+name: Verify candidate Windows installer
+on:
+  push:
+    branches: [diag/windows-update-20261205]
+    paths: ['candidate.patch','.github/workflows/diag-candidate.yml','candidate*.ps1','candidate*.mjs']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [original,candidate]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-0.2.3-alpha.2.4
+          run-id: 46864745766
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-0.2.3-alpha.2.5
+          run-id: 47141010234
+          github-token: ${{ github.token }}
+          path: target
+      - if: matrix.mode == 'candidate'
+        uses: actions/checkout@v4
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 26b8aa5c1e55cd23992f16a56929530d610396f2
+          path: src
+          persist-credentials: false
+      - if: matrix.mode == 'candidate'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.9.0'
+      - if: matrix.mode == 'candidate'
+        shell: bash
+        working-directory: src
+        run: |
+          git apply --ignore-space-change ../candidate.patch
+          git apply --ignore-space-change ../scripts/qingclaw/patches/dsh-installer-ui.patch
+          node scripts/qingclaw/brand-assets.mjs
+          corepack enable
+          corepack prepare pnpm@11.28.5 --activate
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD=copy pnpm install --frozen-lockfile --filter @deepseek-ai/dsh-desktop...
+      - if: matrix.mode == 'candidate'
+        shell: pwsh
+        env:
+          DSH_DESKTOP_UNSIGNED: '1'
+          DSH_DESKTOP_APP_ID: com.qinglion.qingclaw
+          DSH_DESKTOP_TARGET_PLATFORM: win32
+          DSH_DESKTOP_TARGET_ARCH: x64
+          DSH_DESKTOP_AUTO_UPDATE_ENV: production
+          DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: https://qingclaw.com
+          DSH_DESKTOP_UPDATE_CHANNEL: stable
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $seven = 'C:\Program Files\7-Zip\7z.exe'
+          $exe = (Get-ChildItem target -Filter *.exe -Recurse).FullName
+          & $seven x -y $exe '-opayload-archive' '-ir!app-64.7z'
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS archive extraction failed' }
+          $archive = (Get-ChildItem payload-archive -File -Recurse -Filter app-64.7z).FullName
+          & $seven x -y $archive '-ounpacked'
+          if ($LASTEXITCODE -ne 0) { throw 'Payload extraction failed' }
+          $desktop = Join-Path $env:GITHUB_WORKSPACE 'src/apps/desktop'
+          Copy-Item candidate-config.mjs "$desktop/candidate-config.mjs"
+          Push-Location $desktop
+          $env:QC_DIAG_OUTPUT = Join-Path $env:GITHUB_WORKSPACE 'candidate'
+          node -e "import('./candidate-config.mjs').then(async m=>await m.prepare())"
+          if ($LASTEXITCODE -ne 0) { throw 'Native resource build failed' }
+          pnpm exec electron-builder --win nsis --x64 --prepackaged "$env:GITHUB_WORKSPACE\unpacked" --config candidate-config.mjs --publish never
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate packaging failed' }
+          Pop-Location
+      - name: Install and restart with a stale Start menu shortcut
+        shell: pwsh
+        run: ./candidate-check.ps1 -Mode ${{ matrix.mode }}
