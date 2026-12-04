@@ -1,0 +1,58 @@
+name: Verify Windows signed upgrade
+on:
+  push:
+    branches: [diag/windows-update-20261205]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  reproduce:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-0.2.3-alpha.2.4
+          run-id: 46864745766
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-0.2.3-alpha.2.5
+          run-id: 47141010234
+          github-token: ${{ github.token }}
+          path: target
+      - name: Run the signed installers with electron-updater arguments
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $old = (Get-ChildItem old -Recurse -Filter *.exe).FullName
+          $target = (Get-ChildItem target -Recurse -Filter *.exe).FullName
+          foreach ($package in @($old,$target)) {
+            $signed = Get-AuthenticodeSignature $package
+            Write-Host "Package=$package Signature=$($signed.Status) Signer=$($signed.SignerCertificate.Subject)"
+            if ($signed.Status -ne 'Valid') { throw 'Invalid signature' }
+          }
+          function Install($package, [string[]]$flags) {
+            Write-Host "Start $package $flags"
+            $p = Start-Process -FilePath $package -ArgumentList $flags -PassThru
+            if (-not $p.WaitForExit(240000)) { throw 'Timed out waiting for installer' }
+            Write-Host "Exit code=$($p.ExitCode)"
+            Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -match '青狮|QingClaw' } | Format-List DisplayName,DisplayVersion,InstallLocation | Out-Host
+            return $p.ExitCode
+          }
+          $oldResult = Install $old @('/S')
+          if ($oldResult -ne 0) { throw "Old package fresh install exited $oldResult" }
+          $targetResult = Install $target @('--updated','/S','--force-run')
+          Start-Sleep -Seconds 12
+          $registration = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -match '青狮|QingClaw' }
+          $app = Get-Process | Where-Object { $_.Path -and $registration.InstallLocation -and $_.Path.StartsWith($registration.InstallLocation+'\',[StringComparison]::OrdinalIgnoreCase) }
+          $app | Format-Table Id,ProcessName,Path -AutoSize | Out-Host
+          if ($targetResult -ne 0 -or $registration.DisplayVersion -ne '0.2.3-alpha.2.5' -or -not $app) { throw 'Signed update did not complete and restart the installed application' }
+      - if: always()
+        name: Collect installer evidence
+        shell: pwsh
+        run: |
+          Get-ChildItem $env:LOCALAPPDATA -Directory | Where-Object Name -Match 'qing|dsh|claw|青狮|龙虾' | ForEach-Object {
+            Get-ChildItem $_.FullName -File -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object Name -Match '(failure.*log|restart.*log)$' | ForEach-Object { $_.FullName; Get-Content $_.FullName -Tail 75 }
+          }
