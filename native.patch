@@ -95,10 +95,10 @@ index 2f6a9bbec0..6e4e20827e 100644
      "INSTALLER_THEME_ERROR": "主题参数须为 /THEME=auto、/THEME=light 或 /THEME=dark。",
      "INSTALLER_FAILED": "安装未完成，请关闭安装程序后重试。如仍然失败，请重新下载安装包。",
 diff --git a/apps/desktop/installer/pages.nsh b/apps/desktop/installer/pages.nsh
-index 20c1cafbdd..49e4935cfc 100644
+index 20c1cafbdd..5064bd0046 100644
 --- a/apps/desktop/installer/pages.nsh
 +++ b/apps/desktop/installer/pages.nsh
-@@ -188,26 +188,51 @@ Function InstallerWelcomeLeave
+@@ -188,26 +188,53 @@ Function InstallerWelcomeLeave
      ${EndIf}
  FunctionEnd
  
@@ -136,7 +136,9 @@ index 20c1cafbdd..49e4935cfc 100644
 +            FileWriteUTF16LE /BOM $0 "Version: ${VERSION}$\r$\nLaunch failed: $INSTDIR\${APP_EXECUTABLE_FILENAME}$\r$\n"
 +            FileClose $0
 +        ${EndIf}
-+        MessageBox MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND "$(INSTALLER_RESTART_FAILED)$\r$\n$INSTDIR\${APP_EXECUTABLE_FILENAME}"
++        ${If} $InstallerShowFailures == 1
++            MessageBox MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND "$(INSTALLER_RESTART_FAILED)$\r$\n$INSTDIR\${APP_EXECUTABLE_FILENAME}"
++        ${EndIf}
 +        SetErrorLevel 2
 +        Quit
 +    ${EndIf}
@@ -339,22 +341,23 @@ index a3a711d76a..199f32ff8b 100644
        config: { ...config, productName, extraMetadata: { ...config.extraMetadata, name: packageName },
          artifactName: 'installer-test.exe', directories: { output: languageOutput },
 diff --git a/apps/desktop/scripts/windows-directory-installer.mjs b/apps/desktop/scripts/windows-directory-installer.mjs
-index 45c890712c..fe409d064e 100644
+index 45c890712c..d43ffdbb2c 100644
 --- a/apps/desktop/scripts/windows-directory-installer.mjs
 +++ b/apps/desktop/scripts/windows-directory-installer.mjs
-@@ -39,6 +39,7 @@ export function directoryInstallSection(source) {
+@@ -39,6 +39,8 @@ export function directoryInstallSection(source) {
  !insertmacro dshStageApplication`)
    result = replaceOnce(result, '!insertmacro installApplicationFiles', 'Call dshPromoteDirectories\nIfErrors 0 +3\n  SetErrorLevel 2\n  Quit')
    result = replaceOnce(result, '!ifdef UNINSTALLER_ICON\n  File /oname=uninstallerIcon.ico "${UNINSTALLER_ICON}"\n!endif\n', '')
-+  result = replaceOnce(result, '  !insertmacro StartApp', '  Call InstallerRestartApplication')
++  result = replaceOnce(result, '  ${andIf} ${Silent}\n    !insertmacro doStartApp',
++    '  ${andIf} ${Silent}\n    HideWindow\n    Call InstallerRestartApplication')
    // The staging macro uses the upstream installer macro, including its signed uninstaller.
    return result
  }
 diff --git a/apps/desktop/tests/expected/windows-installer.json b/apps/desktop/tests/expected/windows-installer.json
-index 182292b9d1..c8046095ae 100644
+index 182292b9d1..73f27ddd50 100644
 --- a/apps/desktop/tests/expected/windows-installer.json
 +++ b/apps/desktop/tests/expected/windows-installer.json
-@@ -9,15 +9,18 @@
+@@ -9,15 +9,19 @@
      "welcome-presented-on-first-show",
      "successful-install-paints-100-before-finish",
      "completion-close-exits-without-launch",
@@ -371,34 +374,34 @@ index 182292b9d1..c8046095ae 100644
 +    "forced-silent-update-launches-installed-executable-with-updated-despite-stale-shortcut",
      "invalid-destination-rejection",
 +    "forced-silent-update-reports-launch-failure-and-keeps-installation",
++    "forced-unattended-install-records-launch-failure-without-dialog",
      "uninstall"
    ]
  }
 diff --git a/apps/desktop/tests/windows-directory-installer.spec.ts b/apps/desktop/tests/windows-directory-installer.spec.ts
-index ccbd392c8d..678803c798 100644
+index ccbd392c8d..c239806c14 100644
 --- a/apps/desktop/tests/windows-directory-installer.spec.ts
 +++ b/apps/desktop/tests/windows-directory-installer.spec.ts
-@@ -57,6 +57,9 @@ it('stages before stopping the application and promotes before registering the i
+@@ -57,6 +57,8 @@ it('stages before stopping the application and promotes before registering the i
    const result = directoryInstallSection(section)
    expect(result.indexOf('!insertmacro dshStageApplication')).toBeLessThan(result.indexOf('!insertmacro CHECK_APP_RUNNING'))
    expect(result.indexOf('Call dshPromoteDirectories')).toBeLessThan(result.indexOf('!insertmacro registryAddInstallInfo'))
-+  expect(result).toContain('  Call InstallerRestartApplication')
-+  expect(result).toContain('${if} ${isForceRun}\n  ${andIf} ${Silent}\n    !insertmacro doStartApp')
-+  expect(result).not.toContain('!insertmacro StartApp')
++  expect(result).toContain('${if} ${isForceRun}\n  ${andIf} ${Silent}\n    HideWindow\n    Call InstallerRestartApplication')
++  expect(result).toContain('  !insertmacro StartApp')
    expect(result).toContain('!insertmacro addStartMenuLink $keepShortcuts')
    expect(result).toContain('!insertmacro addDesktopLink $keepShortcuts')
    expect(result).toContain('!insertmacro handleUninstallResult HKEY_CURRENT_USER')
-@@ -64,7 +67,7 @@ it('stages before stopping the application and promotes before registering the i
+@@ -64,7 +66,7 @@ it('stages before stopping the application and promotes before registering the i
    expect(result).not.toContain('File /oname=uninstallerIcon.ico')
  })
  
 -it.each(['!include installer.nsh', '!insertmacro setLinkVars', '!insertmacro installApplicationFiles'])(
-+it.each(['!include installer.nsh', '!insertmacro setLinkVars', '!insertmacro installApplicationFiles', '  !insertmacro StartApp'])(
++it.each(['!include installer.nsh', '!insertmacro setLinkVars', '!insertmacro installApplicationFiles', '  ${andIf} ${Silent}\n    !insertmacro doStartApp'])(
    'rejects a missing or duplicate upstream insertion point: %s', (point) => {
      expect(() => directoryInstallSection(section.replace(point, ''))).toThrow('Desktop NSIS template changed')
      expect(() => directoryInstallSection(`${section}\n${point}`)).toThrow('Desktop NSIS template changed')
 diff --git a/apps/desktop/tests/windows-installer-smoke.ps1 b/apps/desktop/tests/windows-installer-smoke.ps1
-index ea061c8356..7a0b40640a 100644
+index ea061c8356..2168f9bf84 100644
 --- a/apps/desktop/tests/windows-installer-smoke.ps1
 +++ b/apps/desktop/tests/windows-installer-smoke.ps1
 @@ -167,23 +167,30 @@ try {
@@ -489,35 +492,42 @@ index ea061c8356..7a0b40640a 100644
      Run-Silent ('/S /allusers /D=' + $installPath) 2
      $foreign = Join-Path $OutputDirectory 'Foreign App'
      New-Item -ItemType Directory -Path $foreign | Out-Null
-@@ -260,10 +296,37 @@ try {
+@@ -260,10 +296,44 @@ try {
      Run-Silent ('/S /D=' + $foreign) 2
      if ((Get-Content -LiteralPath (Join-Path $foreign 'keep.txt')) -ne 'preserved') { throw 'Foreign directory changed' }
      $results.Add('invalid-destination-rejection')
 +
-+    # Hold the current directory in place until the replacement has been fully extracted.
-+    $oldFile = [IO.File]::Open($appPath, 'Open', 'Read', 'Read')
-+    try {
-+        $process = Start-Process -FilePath $Installer -ArgumentList '--updated /S --force-run' -PassThru
-+        $processes.Add($process)
-+        $timer.Restart()
-+        do {
-+            $stage = Get-ChildItem -LiteralPath $OutputDirectory -Directory -Filter 'Installed App.new-*' | Select-Object -First 1
-+            if ($stage -and (Test-Path -LiteralPath (Join-Path $stage.FullName (Split-Path $uninstaller -Leaf)))) { break }
-+            if ($process.HasExited -or $timer.Elapsed.TotalSeconds -gt 30) { throw 'Replacement payload did not reach staging' }
-+            Start-Sleep -Milliseconds 25
-+        } while ($true)
-+        Move-Item -LiteralPath (Join-Path $stage.FullName ($ProductName + '.exe')) -Destination (Join-Path $OutputDirectory 'held-payload.exe')
-+    } finally {
-+        $oldFile.Dispose()
++    $logPath = Join-Path $OutputDirectory 'installer-logs/relaunch-failure.log'
++    foreach ($restartArgs in @('--updated /S --force-run', '/S --force-run')) {
++        if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath }
++        # Hold the current directory in place until the replacement has been fully extracted.
++        $oldFile = [IO.File]::Open($appPath, 'Open', 'Read', 'Read')
++        try {
++            $process = Start-Process -FilePath $Installer -ArgumentList $restartArgs -PassThru
++            $processes.Add($process)
++            $timer.Restart()
++            do {
++                $stage = Get-ChildItem -LiteralPath $OutputDirectory -Directory -Filter 'Installed App.new-*' | Select-Object -First 1
++                if ($stage -and (Test-Path -LiteralPath (Join-Path $stage.FullName (Split-Path $uninstaller -Leaf)))) { break }
++                if ($process.HasExited -or $timer.Elapsed.TotalSeconds -gt 30) { throw 'Replacement payload did not reach staging' }
++                Start-Sleep -Milliseconds 25
++            } while ($true)
++            Move-Item -LiteralPath (Join-Path $stage.FullName ($ProductName + '.exe')) -Destination (Join-Path $OutputDirectory 'held-payload.exe')
++        } finally {
++            $oldFile.Dispose()
++        }
++        if ($restartArgs -like '*--updated*') {
++            $notice = Wait-Control $process ($copy.INSTALLER_RESTART_FAILED + "`r`n" + $appPath) -Dialog
++            $dialog = [InstallerCapture]::TopLevel($notice)
++            [void][InstallerCapture]::PostMessage($dialog, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
++        }
++        if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 2) { throw 'Failed restart reported success' }
++        $report = Get-Content -LiteralPath $logPath -Raw
++        if (-not $report.Contains($appPath) -or -not (Test-Path -LiteralPath $uninstaller)) { throw 'Restart failure lost the installed path or uninstaller' }
++        Move-Item -LiteralPath (Join-Path $OutputDirectory 'held-payload.exe') -Destination $appPath
 +    }
-+    $notice = Wait-Control $process ($copy.INSTALLER_RESTART_FAILED + "`r`n" + $appPath) -Dialog
-+    $dialog = [InstallerCapture]::TopLevel($notice)
-+    [void][InstallerCapture]::PostMessage($dialog, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
-+    if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 2) { throw 'Failed restart reported success' }
-+    $report = Get-Content -LiteralPath (Join-Path $OutputDirectory 'installer-logs/relaunch-failure.log') -Raw
-+    if (-not $report.Contains($appPath) -or -not (Test-Path -LiteralPath $uninstaller)) { throw 'Restart failure lost the installed path or uninstaller' }
-+    Move-Item -LiteralPath (Join-Path $OutputDirectory 'held-payload.exe') -Destination $appPath
 +    $results.Add('forced-silent-update-reports-launch-failure-and-keeps-installation')
++    $results.Add('forced-unattended-install-records-launch-failure-without-dialog')
  } catch {
      Write-Output "Installer check failed: $_"
      throw
