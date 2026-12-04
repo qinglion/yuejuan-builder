@@ -1,0 +1,38 @@
+name: Exercise native Windows installer fixtures
+on:
+  push:
+    branches: [diag/windows-update-20261205]
+    paths: ['native.patch', '.github/workflows/diag-native.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 26b8aa5c1e55cd23992f16a56929530d610396f2
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.9.0'
+      - shell: bash
+        working-directory: src
+        run: |
+          git apply --ignore-space-change ../native.patch
+          corepack enable
+          corepack prepare pnpm@11.28.5 --activate
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD=copy pnpm install --frozen-lockfile --filter @deepseek-ai/dsh-desktop...
+      - name: Run the interactive installer fixture in the desktop session
+        working-directory: src
+        shell: pwsh
+        run: |
+          Get-Process -Id $PID | Select-Object ProcessName,SessionId
+          Get-Process explorer | Select-Object ProcessName,SessionId
+          node apps/desktop/scripts/test-windows-installer.mjs

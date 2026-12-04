@@ -1,0 +1,529 @@
+diff --git a/apps/desktop/installer/locales/de_DE.json b/apps/desktop/installer/locales/de_DE.json
+index aefac91fbb..7f8eea8600 100644
+--- a/apps/desktop/installer/locales/de_DE.json
++++ b/apps/desktop/installer/locales/de_DE.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Durchsuchen",
+     "INSTALLER_LAUNCH": "Jetzt starten",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness konnte nicht gestartet werden. Versuchen Sie es noch einmal oder deaktivieren Sie „Jetzt starten“ und schließen Sie das Installationsprogramm.",
++    "INSTALLER_RESTART_FAILED": "Das Update wurde installiert, aber die App konnte nicht gestartet werden. Öffnen Sie diese Datei, um sie manuell zu starten.",
+     "INSTALLER_UI_ERROR": "Das Installationsprogramm konnte sein Fenster nicht initialisieren. Schließen Sie es und versuchen Sie es erneut.",
+     "INSTALLER_THEME_ERROR": "Verwenden Sie /THEME=auto, /THEME=light oder /THEME=dark.",
+     "INSTALLER_FAILED": "Die Installation wurde nicht abgeschlossen. Schließen Sie dieses Installationsprogramm und versuchen Sie es erneut. Wenn das Problem weiterhin besteht, laden Sie das Installationsprogramm erneut herunter.",
+diff --git a/apps/desktop/installer/locales/en_US.json b/apps/desktop/installer/locales/en_US.json
+index 46473f800e..4b4425c82a 100644
+--- a/apps/desktop/installer/locales/en_US.json
++++ b/apps/desktop/installer/locales/en_US.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Browse",
+     "INSTALLER_LAUNCH": "Launch now",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness could not be launched. Retry, or clear Launch now and close the installer.",
++    "INSTALLER_RESTART_FAILED": "The update was installed, but the app could not start. Open this file to start it manually.",
+     "INSTALLER_UI_ERROR": "The installer could not initialize its window. Close it and try again.",
+     "INSTALLER_THEME_ERROR": "Use /THEME=auto, /THEME=light or /THEME=dark.",
+     "INSTALLER_FAILED": "Installation did not finish. Close this installer and retry. If the problem persists, download the installer again.",
+diff --git a/apps/desktop/installer/locales/es_ES.json b/apps/desktop/installer/locales/es_ES.json
+index 9f267f21dc..c3ceec09da 100644
+--- a/apps/desktop/installer/locales/es_ES.json
++++ b/apps/desktop/installer/locales/es_ES.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Examinar",
+     "INSTALLER_LAUNCH": "Lanzar ahora",
+     "INSTALLER_LAUNCH_FAILED": "No se pudo iniciar DeepSeek Harness. Vuelva a intentarlo o desmarque Iniciar ahora y cierre el instalador.",
++    "INSTALLER_RESTART_FAILED": "La actualización se ha instalado, pero la aplicación no se ha podido iniciar. Abra este archivo para iniciarla manualmente.",
+     "INSTALLER_UI_ERROR": "El instalador no pudo inicializar su ventana. Ciérralo y vuelve a intentarlo.",
+     "INSTALLER_THEME_ERROR": "Utilice /THEME=auto, /THEME=light o /THEME=dark.",
+     "INSTALLER_FAILED": "La instalación no terminó. Cierre este instalador y vuelva a intentarlo. Si el problema persiste, descargue el instalador nuevamente.",
+diff --git a/apps/desktop/installer/locales/fr_FR.json b/apps/desktop/installer/locales/fr_FR.json
+index 40936f4bbf..5a7463f864 100644
+--- a/apps/desktop/installer/locales/fr_FR.json
++++ b/apps/desktop/installer/locales/fr_FR.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Parcourir",
+     "INSTALLER_LAUNCH": "Lancez-vous maintenant",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness n'a pas pu être lancé. Réessayez ou désactivez Lancer maintenant et fermez le programme d'installation.",
++    "INSTALLER_RESTART_FAILED": "La mise à jour est installée, mais l’application n’a pas pu démarrer. Ouvrez ce fichier pour la lancer manuellement.",
+     "INSTALLER_UI_ERROR": "Le programme d'installation n'a pas pu initialiser sa fenêtre. Fermez-le et réessayez.",
+     "INSTALLER_THEME_ERROR": "Utilisez /THEME=auto, /THEME=light ou /THEME=dark.",
+     "INSTALLER_FAILED": "L'installation n'est pas terminée. Fermez ce programme d'installation et réessayez. Si le problème persiste, téléchargez à nouveau le programme d'installation.",
+diff --git a/apps/desktop/installer/locales/ja_JP.json b/apps/desktop/installer/locales/ja_JP.json
+index 785bafdd7b..7a169397b5 100644
+--- a/apps/desktop/installer/locales/ja_JP.json
++++ b/apps/desktop/installer/locales/ja_JP.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "参照",
+     "INSTALLER_LAUNCH": "今すぐ起動",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness を起動できませんでした。再試行するか、「今すぐ起動」のチェックを外してインストーラーを閉じてください。",
++    "INSTALLER_RESTART_FAILED": "更新をインストールしましたが、アプリを起動できませんでした。次のファイルを開いて手動で起動してください。",
+     "INSTALLER_UI_ERROR": "インストーラーのウィンドウを初期化できませんでした。閉じてから再試行してください。",
+     "INSTALLER_THEME_ERROR": "/THEME=auto、/THEME=light、/THEME=dark のいずれかを指定してください。",
+     "INSTALLER_FAILED": "インストールが完了しませんでした。インストーラーを閉じて再試行してください。問題が解決しない場合は、インストーラーを再度ダウンロードしてください。",
+diff --git a/apps/desktop/installer/locales/pt_BR.json b/apps/desktop/installer/locales/pt_BR.json
+index 90b3ed8b8e..622fa05817 100644
+--- a/apps/desktop/installer/locales/pt_BR.json
++++ b/apps/desktop/installer/locales/pt_BR.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Procurar",
+     "INSTALLER_LAUNCH": "Lançar agora",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness não pôde ser iniciado. Tente novamente ou desmarque Iniciar agora e feche o instalador.",
++    "INSTALLER_RESTART_FAILED": "A atualização foi instalada, mas o aplicativo não pôde ser iniciado. Abra este arquivo para iniciá-lo manualmente.",
+     "INSTALLER_UI_ERROR": "O instalador não conseguiu inicializar sua janela. Feche-o e tente novamente.",
+     "INSTALLER_THEME_ERROR": "Use /THEME=auto, /THEME=light ou /THEME=dark.",
+     "INSTALLER_FAILED": "A instalação não foi concluída. Feche este instalador e tente novamente. Se o problema persistir, baixe o instalador novamente.",
+diff --git a/apps/desktop/installer/locales/ru_RU.json b/apps/desktop/installer/locales/ru_RU.json
+index a1f9957dfd..df37cf5289 100644
+--- a/apps/desktop/installer/locales/ru_RU.json
++++ b/apps/desktop/installer/locales/ru_RU.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "Обзор",
+     "INSTALLER_LAUNCH": "Запустить сейчас",
+     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness не удалось запустить. Повторите попытку или снимите флажок «Запустить сейчас» и закройте программу установки.",
++    "INSTALLER_RESTART_FAILED": "Обновление установлено, но запустить приложение не удалось. Откройте этот файл, чтобы запустить его вручную.",
+     "INSTALLER_UI_ERROR": "Установщику не удалось инициализировать свое окно. Закройте его и попробуйте еще раз.",
+     "INSTALLER_THEME_ERROR": "Используйте /THEME=auto, /THEME=light или /THEME=dark.",
+     "INSTALLER_FAILED": "Установка не завершена. Закройте этот установщик и повторите попытку. Если проблема не устранена, загрузите установщик еще раз.",
+diff --git a/apps/desktop/installer/locales/zh_CN.json b/apps/desktop/installer/locales/zh_CN.json
+index 2f6a9bbec0..6e4e20827e 100644
+--- a/apps/desktop/installer/locales/zh_CN.json
++++ b/apps/desktop/installer/locales/zh_CN.json
+@@ -13,6 +13,7 @@
+     "INSTALLER_BROWSE": "选择",
+     "INSTALLER_LAUNCH": "立即启动",
+     "INSTALLER_LAUNCH_FAILED": "无法启动 DeepSeek Harness。请重试，或取消勾选立即启动后关闭安装程序。",
++    "INSTALLER_RESTART_FAILED": "更新已安装，但应用启动失败。请打开下列文件手动启动。",
+     "INSTALLER_UI_ERROR": "无法初始化安装窗口，请关闭后重试。",
+     "INSTALLER_THEME_ERROR": "主题参数须为 /THEME=auto、/THEME=light 或 /THEME=dark。",
+     "INSTALLER_FAILED": "安装未完成，请关闭安装程序后重试。如仍然失败，请重新下载安装包。",
+diff --git a/apps/desktop/installer/pages.nsh b/apps/desktop/installer/pages.nsh
+index 20c1cafbdd..49e4935cfc 100644
+--- a/apps/desktop/installer/pages.nsh
++++ b/apps/desktop/installer/pages.nsh
+@@ -188,26 +188,51 @@ Function InstallerWelcomeLeave
+     ${EndIf}
+ FunctionEnd
+ 
++; Both completion paths launch the installed executable with the user's privileges.
++Function InstallerLaunchApplication
++    ${IfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
++        SetErrors
++        Return
++    ${EndIf}
++    StrCpy $0 ""
++    ${If} ${isUpdated}
++        StrCpy $0 "--updated"
++    ${EndIf}
++    ClearErrors
++    ${If} ${UAC_IsAdmin}
++        ; An explicitly elevated installer launches through the user's shell.
++        ${StdUtils.ExecShellAsUser} $1 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$0"
++        ${If} $1 != "ok"
++        ${AndIf} $1 != "fallback"
++            SetErrors
++        ${EndIf}
++    ${Else}
++        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $0'
++    ${EndIf}
++FunctionEnd
++
++Function InstallerRestartApplication
++    Call InstallerLaunchApplication
++    ${If} ${Errors}
++        ; Directory promotion is complete. The update remains installed if launch fails.
++        CreateDirectory "$dshDirectoryLogDirectory"
++        ClearErrors
++        FileOpen $0 "$dshDirectoryLogDirectory\relaunch-failure.log" w
++        ${IfNot} ${Errors}
++            FileWriteUTF16LE /BOM $0 "Version: ${VERSION}$\r$\nLaunch failed: $INSTDIR\${APP_EXECUTABLE_FILENAME}$\r$\n"
++            FileClose $0
++        ${EndIf}
++        MessageBox MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND "$(INSTALLER_RESTART_FAILED)$\r$\n$INSTDIR\${APP_EXECUTABLE_FILENAME}"
++        SetErrorLevel 2
++        Quit
++    ${EndIf}
++FunctionEnd
++
+ ; The completed page requests exit with the user's launch choice in $0.
+ Function InstallerFinishLeave
+     HideWindow
+     ${If} $0 == ${BST_CHECKED}
+-        StrCpy $0 ""
+-        ${If} ${isUpdated}
+-            StrCpy $0 "--updated"
+-        ${EndIf}
+-        ClearErrors
+-        ${If} ${UAC_IsAdmin}
+-            ; An explicitly elevated installer must still launch through the user's shell.
+-            ${StdUtils.ExecShellAsUser} $1 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$0"
+-            ${If} $1 != "ok"
+-            ${AndIf} $1 != "fallback"
+-                SetErrors
+-            ${EndIf}
+-        ${Else}
+-            ; Per-user installation can create the process without Explorer/shortcut dispatch.
+-            Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $0'
+-        ${EndIf}
++        Call InstallerLaunchApplication
+         ${If} ${Errors}
+             ShowWindow $HWNDPARENT 5
+             MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_LAUNCH_FAILED)"
+diff --git a/apps/desktop/scripts/installer.nsh b/apps/desktop/scripts/installer.nsh
+index 3504771056..9251477cc2 100644
+--- a/apps/desktop/scripts/installer.nsh
++++ b/apps/desktop/scripts/installer.nsh
+@@ -4,6 +4,34 @@
+ !define INSTALLER_SOURCE_DIR "${__FILEDIR__}\..\installer"
+ !define /ifndef INSTALLER_BUILD_DIR "${__FILEDIR__}\..\.desktop-build\targets\win-x64\installer-ui"
+ 
++!ifndef BUILD_UNINSTALLER
++  Var InstallerShowFailures
++  Function InstallerCloseRestartBanner
++    ${If} $RestartStatusJob != ""
++    ${AndIf} $RestartStatusJob != 0
++      ${If} ${Errors}
++        System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'
++        SetErrors
++      ${Else}
++        System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'
++        ClearErrors
++      ${EndIf}
++      StrCpy $RestartStatusJob 0
++    ${EndIf}
++  FunctionEnd
++!endif
++
++!macro InstallerFailureMessage Flags Text
++  !ifdef BUILD_UNINSTALLER
++    MessageBox ${Flags} "${Text}" /SD IDOK
++  !else
++    Call InstallerCloseRestartBanner
++    ${If} $InstallerShowFailures == 1
++      MessageBox ${Flags} "${Text}"
++    ${EndIf}
++  !endif
++!macroend
++
+ ManifestDPIAware true
+ !ifndef BUILD_UNINSTALLER
+   !define MUI_CUSTOMFUNCTION_GUIINIT InstallerGuiInit
+@@ -31,14 +59,21 @@ ManifestDPIAware true
+ !macroend
+ 
+ !macro customInit
++  StrCpy $InstallerShowFailures 1
++  ${If} ${Silent}
++    ${IfNot} ${isUpdated}
++    ${OrIfNot} ${isForceRun}
++      StrCpy $InstallerShowFailures 0
++    ${EndIf}
++  ${EndIf}
+   ${If} ${isForAllUsers}
+-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_PER_USER)" /SD IDOK
++    !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_PER_USER)"
+     SetErrorLevel 2
+     Quit
+   ${EndIf}
+   ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+   ${If} $0 != ""
+-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_PER_USER)" /SD IDOK
++    !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_PER_USER)"
+     SetErrorLevel 2
+     Quit
+   ${EndIf}
+@@ -55,7 +90,7 @@ ManifestDPIAware true
+     ${OrIf} $1 == "auto"
+       StrCpy $InstallerTheme $1
+     ${Else}
+-      MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_THEME_ERROR)" /SD IDOK
++      !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_THEME_ERROR)"
+       SetErrorLevel 2
+       Quit
+     ${EndIf}
+@@ -76,6 +111,7 @@ ManifestDPIAware true
+   ${If} ${Silent}
+     Call InstallerPreflight
+     ${If} $InstallerError != ""
++      !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$InstallerError"
+       SetErrorLevel 2
+       Quit
+     ${EndIf}
+@@ -138,7 +174,7 @@ ManifestDPIAware true
+   StrCpy $R1 "$R0"
+ !macroend
+ 
+-; The report outlives $PLUGINSDIR so a user can send it; silent installs keep only the file. The updater cache
++; The report outlives $PLUGINSDIR so a user can send it. The updater cache
+ ; directory is never an installation target and leaves with the application on uninstall.
+ ; The directory smoke fixture predefines DSH_INSTALLER_LOG_DIR to keep reports inside its scratch tree.
+ !ifndef DSH_INSTALLER_LOG_DIR
+@@ -156,11 +192,8 @@ ManifestDPIAware true
+   ; GetTime yields zero-padded day, month, year, weekday, hour, minute, second.
+   ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+   StrCpy $0 "${DSH_INSTALLER_LOG_DIR}\extract-failure-$2$1$0-$4$5$6.log"
+-  StrCpy $1 1
+-  ${If} ${Silent}
+-    StrCpy $1 0
+-  ${EndIf}
+-  System::Call '$PLUGINSDIR\window-frame.dll::InstallerReportExtractFailure(p $HWNDPARENT, i R0, w "${Archive}", w "$dshNewDirectory", w "$PLUGINSDIR\extract.log", w r0, i r1, w "$(^SetupCaption)", w "$(INSTALLER_EXTRACT_FAILED)", w "$(INSTALLER_EXTRACT_HINT)", w "$(INSTALLER_EXTRACT_COPY)", w "$(INSTALLER_EXTRACT_EXPAND)", w "$(INSTALLER_EXTRACT_COLLAPSE)", w "$(INSTALLER_EXTRACT_SAVED)", w "$(INSTALLER_EXTRACT_UNSAVED)", w "$(INSTALLER_EXTRACT_COPIED)") i.r2 ?c'
++  Call InstallerCloseRestartBanner
++  System::Call '$PLUGINSDIR\window-frame.dll::InstallerReportExtractFailure(p $HWNDPARENT, i R0, w "${Archive}", w "$dshNewDirectory", w "$PLUGINSDIR\extract.log", w r0, i $InstallerShowFailures, w "$(^SetupCaption)", w "$(INSTALLER_EXTRACT_FAILED)", w "$(INSTALLER_EXTRACT_HINT)", w "$(INSTALLER_EXTRACT_COPY)", w "$(INSTALLER_EXTRACT_EXPAND)", w "$(INSTALLER_EXTRACT_COLLAPSE)", w "$(INSTALLER_EXTRACT_SAVED)", w "$(INSTALLER_EXTRACT_UNSAVED)", w "$(INSTALLER_EXTRACT_COPIED)") i.r2 ?c'
+   ${If} $2 == 1
+     DetailPrint $0
+   ${EndIf}
+@@ -196,13 +229,13 @@ ManifestDPIAware true
+       ${Loop}
+     ${EndIf}
+     ${If} $R0 == 0
+-      MessageBox MB_OK|MB_ICONINFORMATION "$(INSTALLER_RUNNING)" /SD IDOK
++      !insertmacro InstallerFailureMessage MB_OK|MB_ICONINFORMATION "$(INSTALLER_RUNNING)"
+       SetErrorLevel 2
+       Quit
+     ${EndIf}
+   ${EndIf}
+   ${If} $R0 < 0
+-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_UI_ERROR)" /SD IDOK
++    !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_UI_ERROR)"
+     SetErrorLevel 2
+     Quit
+   ${EndIf}
+@@ -221,15 +254,12 @@ ManifestDPIAware true
+   Push $6
+   ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+   StrCpy $0 "$dshDirectoryLogDirectory\directory-failure-$2$1$0-$4$5$6.log"
+-  StrCpy $1 1
+-  ${If} ${Silent}
+-    StrCpy $1 0
+-  ${EndIf}
++  Call InstallerCloseRestartBanner
+   StrCpy $3 "$(INSTALLER_DIRECTORY_HINT)"
+   ${If} $dshRestoreError != 0
+     StrCpy $3 "$(INSTALLER_DIRECTORY_RESTORE_HINT)"
+   ${EndIf}
+-  System::Call '$PLUGINSDIR\window-frame.dll::InstallerReportDirectoryFailure(p $HWNDPARENT, i $dshDirectoryError, w "$dshDirectorySource", w "$dshDirectoryDestination", i $dshRestoreError, w "$dshOldDirectory", w "$PLUGINSDIR\directory-operations.log", w r0, i r1, w "$(^SetupCaption)", w "$(INSTALLER_DIRECTORY_FAILED)", w r3, w "$(INSTALLER_EXTRACT_COPY)", w "$(INSTALLER_EXTRACT_EXPAND)", w "$(INSTALLER_EXTRACT_COLLAPSE)", w "$(INSTALLER_EXTRACT_SAVED)", w "$(INSTALLER_EXTRACT_UNSAVED)", w "$(INSTALLER_EXTRACT_COPIED)") i.r2 ?c'
++  System::Call '$PLUGINSDIR\window-frame.dll::InstallerReportDirectoryFailure(p $HWNDPARENT, i $dshDirectoryError, w "$dshDirectorySource", w "$dshDirectoryDestination", i $dshRestoreError, w "$dshOldDirectory", w "$PLUGINSDIR\directory-operations.log", w r0, i $InstallerShowFailures, w "$(^SetupCaption)", w "$(INSTALLER_DIRECTORY_FAILED)", w r3, w "$(INSTALLER_EXTRACT_COPY)", w "$(INSTALLER_EXTRACT_EXPAND)", w "$(INSTALLER_EXTRACT_COLLAPSE)", w "$(INSTALLER_EXTRACT_SAVED)", w "$(INSTALLER_EXTRACT_UNSAVED)", w "$(INSTALLER_EXTRACT_COPIED)") i.r2 ?c'
+   ${If} $2 == 1
+     DetailPrint $0
+   ${EndIf}
+@@ -254,11 +284,7 @@ ManifestDPIAware true
+   ${EndIf}
+   !insertmacro InstallerPublishStage 4
+   !insertmacro dshFinishDirectories
+-  ${If} $RestartStatusJob != ""
+-  ${AndIf} $RestartStatusJob != 0
+-    System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'
+-    StrCpy $RestartStatusJob 0
+-  ${EndIf}
++  Call InstallerCloseRestartBanner
+   ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
+   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
+   ${If} $0 == 1
+diff --git a/apps/desktop/scripts/test-windows-installer.mjs b/apps/desktop/scripts/test-windows-installer.mjs
+index a3a711d76a..199f32ff8b 100644
+--- a/apps/desktop/scripts/test-windows-installer.mjs
++++ b/apps/desktop/scripts/test-windows-installer.mjs
+@@ -102,7 +102,7 @@ OutFile "${join(payload, `${productName}.exe`)}"
+ SilentInstall silent
+ Section
+   FileOpen $0 "$EXEDIR\\launched.txt" w
+-  FileWrite $0 "launched"
++  FileWriteUTF16LE /BOM $0 "$CMDLINE"
+   FileClose $0
+   MessageBox MB_OK "Installer test application is running."
+ SectionEnd
+@@ -133,7 +133,7 @@ SectionEnd
+     const strings = join(languageOutput, 'strings.nsh')
+     await writeFile(strings, renderInstallerStrings([locale]), 'utf8')
+     const include = join(languageOutput, 'include.nsh')
+-    await writeFile(include, `!define DSH_COMMAND_MUTEX "Local\\DSHUninstallTests-${guid}"\n!define DSH_COMMAND_ENVIRONMENT_KEY "Software\\DSHUninstallTests\\${guid}\\CommandEnvironment"\n!define DSH_COMMAND_OWNER_KEY "Software\\DSHUninstallTests\\${guid}\\CommandOwner"\n!define DSH_PROTOCOL_KEY "Software\\Classes\\dsh-test-${guid}"\n!define INSTALLER_BUILD_DIR "${join(output, 'ui')}"\n!define INSTALLER_STRINGS_FILE "${strings}"\n!include "${join(appRoot, 'scripts', 'installer.nsh')}"\n`)
++    await writeFile(include, `!define DSH_COMMAND_MUTEX "Local\\DSHUninstallTests-${guid}"\n!define DSH_COMMAND_ENVIRONMENT_KEY "Software\\DSHUninstallTests\\${guid}\\CommandEnvironment"\n!define DSH_COMMAND_OWNER_KEY "Software\\DSHUninstallTests\\${guid}\\CommandOwner"\n!define DSH_PROTOCOL_KEY "Software\\Classes\\dsh-test-${guid}"\n!define INSTALLER_BUILD_DIR "${join(output, 'ui')}"\n!define DSH_INSTALLER_LOG_DIR "${join(languageOutput, 'installer-logs')}"\n!define INSTALLER_STRINGS_FILE "${strings}"\n!include "${join(appRoot, 'scripts', 'installer.nsh')}"\n`)
+     await build({ projectDir: appRoot, prepackaged: payload, targets: Platform.WINDOWS.createTarget(['nsis'], Arch.x64), publish: 'never',
+       config: { ...config, productName, extraMetadata: { ...config.extraMetadata, name: packageName },
+         artifactName: 'installer-test.exe', directories: { output: languageOutput },
+diff --git a/apps/desktop/scripts/windows-directory-installer.mjs b/apps/desktop/scripts/windows-directory-installer.mjs
+index 45c890712c..fe409d064e 100644
+--- a/apps/desktop/scripts/windows-directory-installer.mjs
++++ b/apps/desktop/scripts/windows-directory-installer.mjs
+@@ -39,6 +39,7 @@ export function directoryInstallSection(source) {
+ !insertmacro dshStageApplication`)
+   result = replaceOnce(result, '!insertmacro installApplicationFiles', 'Call dshPromoteDirectories\nIfErrors 0 +3\n  SetErrorLevel 2\n  Quit')
+   result = replaceOnce(result, '!ifdef UNINSTALLER_ICON\n  File /oname=uninstallerIcon.ico "${UNINSTALLER_ICON}"\n!endif\n', '')
++  result = replaceOnce(result, '  !insertmacro StartApp', '  Call InstallerRestartApplication')
+   // The staging macro uses the upstream installer macro, including its signed uninstaller.
+   return result
+ }
+diff --git a/apps/desktop/tests/expected/windows-installer.json b/apps/desktop/tests/expected/windows-installer.json
+index 182292b9d1..c8046095ae 100644
+--- a/apps/desktop/tests/expected/windows-installer.json
++++ b/apps/desktop/tests/expected/windows-installer.json
+@@ -9,15 +9,18 @@
+     "welcome-presented-on-first-show",
+     "successful-install-paints-100-before-finish",
+     "completion-close-exits-without-launch",
+-    "locked-directory-shows-error-and-copy-control-and-preserves-installation",
++    "manual-install-and-forced-update-show-directory-error-and-preserve-installation",
+     "registered-directory-with-trailing-separators",
+     "registered-directory-and-checked-launch",
+     "launch-failure-retry-and-prompt-dismissal",
+     "running-app-rejected-before-welcome-and-extraction",
+     "silent-running-app-rejected-before-extraction",
++    "forced-update-reports-running-app-before-extraction",
+     "app-started-on-welcome-rejected-before-extraction",
+     "silent-update-retains-directory-and-ignores-unrelated-process",
++    "forced-silent-update-launches-installed-executable-with-updated-despite-stale-shortcut",
+     "invalid-destination-rejection",
++    "forced-silent-update-reports-launch-failure-and-keeps-installation",
+     "uninstall"
+   ]
+ }
+diff --git a/apps/desktop/tests/windows-directory-installer.spec.ts b/apps/desktop/tests/windows-directory-installer.spec.ts
+index ccbd392c8d..678803c798 100644
+--- a/apps/desktop/tests/windows-directory-installer.spec.ts
++++ b/apps/desktop/tests/windows-directory-installer.spec.ts
+@@ -57,6 +57,9 @@ it('stages before stopping the application and promotes before registering the i
+   const result = directoryInstallSection(section)
+   expect(result.indexOf('!insertmacro dshStageApplication')).toBeLessThan(result.indexOf('!insertmacro CHECK_APP_RUNNING'))
+   expect(result.indexOf('Call dshPromoteDirectories')).toBeLessThan(result.indexOf('!insertmacro registryAddInstallInfo'))
++  expect(result).toContain('  Call InstallerRestartApplication')
++  expect(result).toContain('${if} ${isForceRun}\n  ${andIf} ${Silent}\n    !insertmacro doStartApp')
++  expect(result).not.toContain('!insertmacro StartApp')
+   expect(result).toContain('!insertmacro addStartMenuLink $keepShortcuts')
+   expect(result).toContain('!insertmacro addDesktopLink $keepShortcuts')
+   expect(result).toContain('!insertmacro handleUninstallResult HKEY_CURRENT_USER')
+@@ -64,7 +67,7 @@ it('stages before stopping the application and promotes before registering the i
+   expect(result).not.toContain('File /oname=uninstallerIcon.ico')
+ })
+ 
+-it.each(['!include installer.nsh', '!insertmacro setLinkVars', '!insertmacro installApplicationFiles'])(
++it.each(['!include installer.nsh', '!insertmacro setLinkVars', '!insertmacro installApplicationFiles', '  !insertmacro StartApp'])(
+   'rejects a missing or duplicate upstream insertion point: %s', (point) => {
+     expect(() => directoryInstallSection(section.replace(point, ''))).toThrow('Desktop NSIS template changed')
+     expect(() => directoryInstallSection(`${section}\n${point}`)).toThrow('Desktop NSIS template changed')
+diff --git a/apps/desktop/tests/windows-installer-smoke.ps1 b/apps/desktop/tests/windows-installer-smoke.ps1
+index ea061c8356..7a0b40640a 100644
+--- a/apps/desktop/tests/windows-installer-smoke.ps1
++++ b/apps/desktop/tests/windows-installer-smoke.ps1
+@@ -167,23 +167,30 @@ try {
+ 
+     $lockedFile = [IO.File]::Open($appPath, 'Open', 'Read', 'Read')
+     try {
+-        $process = Start-Setup light
+-        Click-Control $process $copy.INSTALLER_INSTALL
+-        $copyButton = Wait-Control $process $copy.INSTALLER_EXTRACT_COPY
+-        $dialog = [InstallerCapture]::TopLevel($copyButton)
+-        $automation = [Windows.Automation.AutomationElement]::FromHandle($dialog)
+-        $heading = $automation.FindFirst([Windows.Automation.TreeScope]::Descendants,
+-            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $copy.INSTALLER_DIRECTORY_FAILED))
+-        if ($null -eq $heading) { throw 'Directory failure dialog lacks its localized heading' }
+-        [void][InstallerCapture]::SaveNative($dialog, (Join-Path $OutputDirectory 'directory-failure.png'), $false)
+-        [void][InstallerCapture]::SendMessage($dialog, (0x400 + 102), [IntPtr]1, [IntPtr]::Zero)
+-        if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 2 -or -not (Test-Path -LiteralPath $appPath)) {
+-            throw 'Directory failure did not exit with the old installation intact'
++        foreach ($fromApp in @($false, $true)) {
++            if ($fromApp) {
++                $process = Start-Process -FilePath $Installer -ArgumentList '--updated /S --force-run' -PassThru
++                $processes.Add($process)
++            } else {
++                $process = Start-Setup light
++                Click-Control $process $copy.INSTALLER_INSTALL
++            }
++            $copyButton = Wait-Control $process $copy.INSTALLER_EXTRACT_COPY
++            $dialog = [InstallerCapture]::TopLevel($copyButton)
++            $automation = [Windows.Automation.AutomationElement]::FromHandle($dialog)
++            $heading = $automation.FindFirst([Windows.Automation.TreeScope]::Descendants,
++                [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $copy.INSTALLER_DIRECTORY_FAILED))
++            if ($null -eq $heading) { throw 'Directory failure dialog lacks its localized heading' }
++            if (-not $fromApp) { [void][InstallerCapture]::SaveNative($dialog, (Join-Path $OutputDirectory 'directory-failure.png'), $false) }
++            [void][InstallerCapture]::SendMessage($dialog, (0x400 + 102), [IntPtr]1, [IntPtr]::Zero)
++            if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 2 -or -not (Test-Path -LiteralPath $appPath)) {
++                throw 'Directory failure did not exit with the old installation intact'
++            }
+         }
+     } finally {
+         $lockedFile.Dispose()
+     }
+-    $results.Add('locked-directory-shows-error-and-copy-control-and-preserves-installation')
++    $results.Add('manual-install-and-forced-update-show-directory-error-and-preserve-installation')
+ 
+     $process = Start-Setup dark ''
+     Click-Control $process $copy.INSTALLER_CHOOSE_PATH
+@@ -225,6 +232,10 @@ try {
+     if ($app.HasExited) { throw 'Silent rejection stopped the running application' }
+     if (Get-ChildItem -LiteralPath $OutputDirectory -Directory -Filter 'Installed App.new-*') { throw 'Silent rejection staged payload files' }
+     $results.Add('silent-running-app-rejected-before-extraction')
++    $process = Start-Process -FilePath $Installer -ArgumentList '--updated /S --force-run' -PassThru
++    $processes.Add($process)
++    Assert-RunningRejected $process
++    $results.Add('forced-update-reports-running-app-before-extraction')
+     Dismiss $app 'Installer test application is running.'
+     if (-not $app.WaitForExit(10000)) { throw 'Test application did not exit' }
+ 
+@@ -252,7 +263,32 @@ try {
+     if (-not (Test-Path -LiteralPath $appPath)) { throw 'Silent update moved the registered installation' }
+     $registration = Get-ItemProperty ('HKCU:\Software\' + $RegistryKey)
+     if ($registration.InstallLocation.TrimEnd('\') -ne $installPath) { throw 'Silent update changed InstallLocation' }
++    $marker = Join-Path $installPath 'launched.txt'
++    if (Test-Path -LiteralPath $marker) { throw 'Silent update launched the app without --force-run' }
+     $results.Add('silent-update-retains-directory-and-ignores-unrelated-process')
++
++    # The installer preserves an existing Start menu link, including user edits to its target.
++    $linkPath = Join-Path ([Environment]::GetFolderPath('Programs')) ($ProductName + '.lnk')
++    if (-not (Test-Path -LiteralPath $linkPath)) { throw 'Missing fixture Start menu shortcut' }
++    $shell = New-Object -ComObject WScript.Shell
++    $shortcut = $shell.CreateShortcut($linkPath)
++    $shortcut.TargetPath = $otherApp
++    $shortcut.Save()
++    Run-Silent '--updated /S --force-run' 0
++    $timer.Restart()
++    do {
++        $app = Get-Process -Name $ProductName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appPath } | Select-Object -First 1
++        if ($app) { break }
++        Start-Sleep -Milliseconds 50
++    } while ($timer.Elapsed.TotalSeconds -lt 15)
++    if (-not $app) { throw 'Silent update did not start the installed executable' }
++    $processes.Add($app)
++    [void](Wait-Control $app 'Installer test application is running.' -Dialog)
++    if ((Get-Content -LiteralPath $marker -Raw) -notmatch '(?:^|\s)--updated(?:\s|$)') { throw 'Restarted app did not receive --updated' }
++    if ($shell.CreateShortcut($linkPath).TargetPath -ne $otherApp) { throw 'Update replaced the user-edited shortcut' }
++    Dismiss $app 'Installer test application is running.'
++    if (-not $app.WaitForExit(10000)) { throw 'Restarted test app did not exit' }
++    $results.Add('forced-silent-update-launches-installed-executable-with-updated-despite-stale-shortcut')
+     Run-Silent ('/S /allusers /D=' + $installPath) 2
+     $foreign = Join-Path $OutputDirectory 'Foreign App'
+     New-Item -ItemType Directory -Path $foreign | Out-Null
+@@ -260,10 +296,37 @@ try {
+     Run-Silent ('/S /D=' + $foreign) 2
+     if ((Get-Content -LiteralPath (Join-Path $foreign 'keep.txt')) -ne 'preserved') { throw 'Foreign directory changed' }
+     $results.Add('invalid-destination-rejection')
++
++    # Hold the current directory in place until the replacement has been fully extracted.
++    $oldFile = [IO.File]::Open($appPath, 'Open', 'Read', 'Read')
++    try {
++        $process = Start-Process -FilePath $Installer -ArgumentList '--updated /S --force-run' -PassThru
++        $processes.Add($process)
++        $timer.Restart()
++        do {
++            $stage = Get-ChildItem -LiteralPath $OutputDirectory -Directory -Filter 'Installed App.new-*' | Select-Object -First 1
++            if ($stage -and (Test-Path -LiteralPath (Join-Path $stage.FullName (Split-Path $uninstaller -Leaf)))) { break }
++            if ($process.HasExited -or $timer.Elapsed.TotalSeconds -gt 30) { throw 'Replacement payload did not reach staging' }
++            Start-Sleep -Milliseconds 25
++        } while ($true)
++        Move-Item -LiteralPath (Join-Path $stage.FullName ($ProductName + '.exe')) -Destination (Join-Path $OutputDirectory 'held-payload.exe')
++    } finally {
++        $oldFile.Dispose()
++    }
++    $notice = Wait-Control $process ($copy.INSTALLER_RESTART_FAILED + "`r`n" + $appPath) -Dialog
++    $dialog = [InstallerCapture]::TopLevel($notice)
++    [void][InstallerCapture]::PostMessage($dialog, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
++    if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 2) { throw 'Failed restart reported success' }
++    $report = Get-Content -LiteralPath (Join-Path $OutputDirectory 'installer-logs/relaunch-failure.log') -Raw
++    if (-not $report.Contains($appPath) -or -not (Test-Path -LiteralPath $uninstaller)) { throw 'Restart failure lost the installed path or uninstaller' }
++    Move-Item -LiteralPath (Join-Path $OutputDirectory 'held-payload.exe') -Destination $appPath
++    $results.Add('forced-silent-update-reports-launch-failure-and-keeps-installation')
+ } catch {
+     Write-Output "Installer check failed: $_"
+     throw
+ } finally {
++    # A regression can launch the fixture through the stale link before the assertion sees it.
++    Get-Process -Name $ProductName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $otherApp } | ForEach-Object { $_.Kill(); $_.WaitForExit() }
+     foreach ($process in $processes) {
+         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+         $process.Dispose()
