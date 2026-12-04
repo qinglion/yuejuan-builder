@@ -166,6 +166,156 @@ index 20c1cafbdd..49e4935cfc 100644
          ${If} ${Errors}
              ShowWindow $HWNDPARENT 5
              MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_LAUNCH_FAILED)"
+diff --git a/apps/desktop/scripts/installer.nsh b/apps/desktop/scripts/installer.nsh
+index 3504771056..9251477cc2 100644
+--- a/apps/desktop/scripts/installer.nsh
++++ b/apps/desktop/scripts/installer.nsh
+@@ -4,6 +4,34 @@
+ !define INSTALLER_SOURCE_DIR "${__FILEDIR__}\..\installer"
+ !define /ifndef INSTALLER_BUILD_DIR "${__FILEDIR__}\..\.desktop-build\targets\win-x64\installer-ui"
+ 
++!ifndef BUILD_UNINSTALLER
++  Var InstallerShowFailures
++  Function InstallerCloseRestartBanner
++    ${If} $RestartStatusJob != ""
++    ${AndIf} $RestartStatusJob != 0
++      ${If} ${Errors}
++        System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'
++        SetErrors
++      ${Else}
++        System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'
++        ClearErrors
++      ${EndIf}
++      StrCpy $RestartStatusJob 0
++    ${EndIf}
++  FunctionEnd
++!endif
++
++!macro InstallerFailureMessage Flags Text
++  !ifdef BUILD_UNINSTALLER
++    MessageBox ${Flags} "${Text}" /SD IDOK
++  !else
++    Call InstallerCloseRestartBanner
++    ${If} $InstallerShowFailures == 1
++      MessageBox ${Flags} "${Text}"
++    ${EndIf}
++  !endif
++!macroend
++
+ ManifestDPIAware true
+ !ifndef BUILD_UNINSTALLER
+   !define MUI_CUSTOMFUNCTION_GUIINIT InstallerGuiInit
+@@ -31,14 +59,21 @@ ManifestDPIAware true
+ !macroend
+ 
+ !macro customInit
++  StrCpy $InstallerShowFailures 1
++  ${If} ${Silent}
++    ${IfNot} ${isUpdated}
++    ${OrIfNot} ${isForceRun}
++      StrCpy $InstallerShowFailures 0
++    ${EndIf}
++  ${EndIf}
+   ${If} ${isForAllUsers}
+-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_PER_USER)" /SD IDOK
++    !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_PER_USER)"
+     SetErrorLevel 2
+     Quit
+   ${EndIf}
+   ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+   ${If} $0 != ""
+-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_PER_USER)" /SD IDOK
++    !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_PER_USER)"
+     SetErrorLevel 2
+     Quit
+   ${EndIf}
+@@ -55,7 +90,7 @@ ManifestDPIAware true
+     ${OrIf} $1 == "auto"
+       StrCpy $InstallerTheme $1
+     ${Else}
+-      MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_THEME_ERROR)" /SD IDOK
++      !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_THEME_ERROR)"
+       SetErrorLevel 2
+       Quit
+     ${EndIf}
+@@ -76,6 +111,7 @@ ManifestDPIAware true
+   ${If} ${Silent}
+     Call InstallerPreflight
+     ${If} $InstallerError != ""
++      !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$InstallerError"
+       SetErrorLevel 2
+       Quit
+     ${EndIf}
+@@ -138,7 +174,7 @@ ManifestDPIAware true
+   StrCpy $R1 "$R0"
+ !macroend
+ 
+-; The report outlives $PLUGINSDIR so a user can send it; silent installs keep only the file. The updater cache
++; The report outlives $PLUGINSDIR so a user can send it. The updater cache
+ ; directory is never an installation target and leaves with the application on uninstall.
+ ; The directory smoke fixture predefines DSH_INSTALLER_LOG_DIR to keep reports inside its scratch tree.
+ !ifndef DSH_INSTALLER_LOG_DIR
+@@ -156,11 +192,8 @@ ManifestDPIAware true
+   ; GetTime yields zero-padded day, month, year, weekday, hour, minute, second.
+   ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+   StrCpy $0 "${DSH_INSTALLER_LOG_DIR}\extract-failure-$2$1$0-$4$5$6.log"
+-  StrCpy $1 1
+-  ${If} ${Silent}
+-    StrCpy $1 0
+-  ${EndIf}
+-  System::Call '$PLUGINSDIR\window-frame.dll::InstallerReportExtractFailure(p $HWNDPARENT, i R0, w "${Archive}", w "$dshNewDirectory", w "$PLUGINSDIR\extract.log", w r0, i r1, w "$(^SetupCaption)", w "$(INSTALLER_EXTRACT_FAILED)", w "$(INSTALLER_EXTRACT_HINT)", w "$(INSTALLER_EXTRACT_COPY)", w "$(INSTALLER_EXTRACT_EXPAND)", w "$(INSTALLER_EXTRACT_COLLAPSE)", w "$(INSTALLER_EXTRACT_SAVED)", w "$(INSTALLER_EXTRACT_UNSAVED)", w "$(INSTALLER_EXTRACT_COPIED)") i.r2 ?c'
++  Call InstallerCloseRestartBanner
++  System::Call '$PLUGINSDIR\window-frame.dll::InstallerReportExtractFailure(p $HWNDPARENT, i R0, w "${Archive}", w "$dshNewDirectory", w "$PLUGINSDIR\extract.log", w r0, i $InstallerShowFailures, w "$(^SetupCaption)", w "$(INSTALLER_EXTRACT_FAILED)", w "$(INSTALLER_EXTRACT_HINT)", w "$(INSTALLER_EXTRACT_COPY)", w "$(INSTALLER_EXTRACT_EXPAND)", w "$(INSTALLER_EXTRACT_COLLAPSE)", w "$(INSTALLER_EXTRACT_SAVED)", w "$(INSTALLER_EXTRACT_UNSAVED)", w "$(INSTALLER_EXTRACT_COPIED)") i.r2 ?c'
+   ${If} $2 == 1
+     DetailPrint $0
+   ${EndIf}
+@@ -196,13 +229,13 @@ ManifestDPIAware true
+       ${Loop}
+     ${EndIf}
+     ${If} $R0 == 0
+-      MessageBox MB_OK|MB_ICONINFORMATION "$(INSTALLER_RUNNING)" /SD IDOK
++      !insertmacro InstallerFailureMessage MB_OK|MB_ICONINFORMATION "$(INSTALLER_RUNNING)"
+       SetErrorLevel 2
+       Quit
+     ${EndIf}
+   ${EndIf}
+   ${If} $R0 < 0
+-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_UI_ERROR)" /SD IDOK
++    !insertmacro InstallerFailureMessage MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_UI_ERROR)"
+     SetErrorLevel 2
+     Quit
+   ${EndIf}
+@@ -221,15 +254,12 @@ ManifestDPIAware true
+   Push $6
+   ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+   StrCpy $0 "$dshDirectoryLogDirectory\directory-failure-$2$1$0-$4$5$6.log"
+-  StrCpy $1 1
+-  ${If} ${Silent}
+-    StrCpy $1 0
+-  ${EndIf}
++  Call InstallerCloseRestartBanner
+   StrCpy $3 "$(INSTALLER_DIRECTORY_HINT)"
+   ${If} $dshRestoreError != 0
+     StrCpy $3 "$(INSTALLER_DIRECTORY_RESTORE_HINT)"
+   ${EndIf}
+-  System::Call '$PLUGINSDIR\window-frame.dll::InstallerReportDirectoryFailure(p $HWNDPARENT, i $dshDirectoryError, w "$dshDirectorySource", w "$dshDirectoryDestination", i $dshRestoreError, w "$dshOldDirectory", w "$PLUGINSDIR\directory-operations.log", w r0, i r1, w "$(^SetupCaption)", w "$(INSTALLER_DIRECTORY_FAILED)", w r3, w "$(INSTALLER_EXTRACT_COPY)", w "$(INSTALLER_EXTRACT_EXPAND)", w "$(INSTALLER_EXTRACT_COLLAPSE)", w "$(INSTALLER_EXTRACT_SAVED)", w "$(INSTALLER_EXTRACT_UNSAVED)", w "$(INSTALLER_EXTRACT_COPIED)") i.r2 ?c'
++  System::Call '$PLUGINSDIR\window-frame.dll::InstallerReportDirectoryFailure(p $HWNDPARENT, i $dshDirectoryError, w "$dshDirectorySource", w "$dshDirectoryDestination", i $dshRestoreError, w "$dshOldDirectory", w "$PLUGINSDIR\directory-operations.log", w r0, i $InstallerShowFailures, w "$(^SetupCaption)", w "$(INSTALLER_DIRECTORY_FAILED)", w r3, w "$(INSTALLER_EXTRACT_COPY)", w "$(INSTALLER_EXTRACT_EXPAND)", w "$(INSTALLER_EXTRACT_COLLAPSE)", w "$(INSTALLER_EXTRACT_SAVED)", w "$(INSTALLER_EXTRACT_UNSAVED)", w "$(INSTALLER_EXTRACT_COPIED)") i.r2 ?c'
+   ${If} $2 == 1
+     DetailPrint $0
+   ${EndIf}
+@@ -254,11 +284,7 @@ ManifestDPIAware true
+   ${EndIf}
+   !insertmacro InstallerPublishStage 4
+   !insertmacro dshFinishDirectories
+-  ${If} $RestartStatusJob != ""
+-  ${AndIf} $RestartStatusJob != 0
+-    System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'
+-    StrCpy $RestartStatusJob 0
+-  ${EndIf}
++  Call InstallerCloseRestartBanner
+   ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
+   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
+   ${If} $0 == 1
 diff --git a/apps/desktop/scripts/windows-directory-installer.mjs b/apps/desktop/scripts/windows-directory-installer.mjs
 index 45c890712c..fe409d064e 100644
 --- a/apps/desktop/scripts/windows-directory-installer.mjs

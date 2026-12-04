@@ -27,7 +27,22 @@ $workLink = Join-Path $env:RUNNER_TEMP 'shortcut-check.lnk'
 Copy-Item -LiteralPath $link.FullName -Destination $workLink
 $shortcut = $shell.CreateShortcut($workLink)
 Write-Host "Original shortcut target=$($shortcut.TargetPath)"
-$shortcut.TargetPath = "$env:windir\System32\whoami.exe"
+$sinkDir = Join-Path $env:RUNNER_TEMP 'other-application'
+New-Item -ItemType Directory $sinkDir | Out-Null
+$sinkExe = Join-Path $sinkDir 'OtherApplication.exe'
+$sinkSource = Join-Path $sinkDir 'OtherApplication.cs'
+@'
+using System;
+using System.IO;
+class OtherApplication {
+    [STAThread] static void Main(string[] args) {
+        File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "started.txt"), Environment.CommandLine);
+    }
+}
+'@ | Set-Content -Encoding utf8 $sinkSource
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$sinkExe" $sinkSource
+if ($LASTEXITCODE -ne 0) { throw 'Could not compile alternative application marker' }
+$shortcut.TargetPath = $sinkExe
 $shortcut.Save()
 Copy-Item -LiteralPath $workLink -Destination $link.FullName -Force
 Run-Installer $target '--updated /S --force-run'
@@ -45,4 +60,12 @@ $app | Select-Object ProcessId,ExecutablePath,CommandLine,SessionId | Format-Lis
 $windows | Select-Object Id,MainWindowHandle,MainWindowTitle | Format-List
 Copy-Item -LiteralPath $link.FullName -Destination $workLink -Force
 Write-Host "Final shortcut target=$($shell.CreateShortcut($workLink).TargetPath)"
+$marker = Join-Path $sinkDir 'started.txt'
+if ($shell.CreateShortcut($workLink).TargetPath -ne $sinkExe) { throw 'Test shortcut was not preserved' }
+if ($Mode -eq 'original') {
+    if ($app -or (Read-Registration).DisplayVersion -ne '0.2.3-alpha.2.5' -or -not (Test-Path $marker)) { throw 'Original installer did not exhibit the expected misdirected relaunch' }
+    Write-Host "Reproduced on original package: $(Get-Content $marker)"
+    return
+}
+if ((Test-Path $marker)) { throw 'Candidate launched the shortcut target' }
 if (-not $app -or -not $windows -or $app.CommandLine -notmatch '\s--updated(?:\s|$)' -or (Read-Registration).DisplayVersion -ne '0.2.3-alpha.2.5') { throw 'Upgrade did not relaunch the installed version with a visible window and --updated' }
