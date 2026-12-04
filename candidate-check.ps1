@@ -23,10 +23,13 @@ $programs = [Environment]::GetFolderPath('Programs')
 $link = Get-ChildItem $programs -Filter '青狮龙虾.lnk' -Recurse | Select-Object -First 1
 if (-not $link) { throw 'Cannot find original application shortcut' }
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut($link.FullName)
+$workLink = Join-Path $env:RUNNER_TEMP 'shortcut-check.lnk'
+Copy-Item -LiteralPath $link.FullName -Destination $workLink
+$shortcut = $shell.CreateShortcut($workLink)
 Write-Host "Original shortcut target=$($shortcut.TargetPath)"
 $shortcut.TargetPath = "$env:windir\System32\whoami.exe"
 $shortcut.Save()
+Copy-Item -LiteralPath $workLink -Destination $link.FullName -Force
 Run-Installer $target '--updated /S --force-run'
 $deadline = [Diagnostics.Stopwatch]::StartNew()
 do {
@@ -40,5 +43,6 @@ do {
 Read-Registration | Format-List DisplayName,DisplayVersion,InstallLocation
 $app | Select-Object ProcessId,ExecutablePath,CommandLine,SessionId | Format-List
 $windows | Select-Object Id,MainWindowHandle,MainWindowTitle | Format-List
-Write-Host "Final shortcut target=$($shell.CreateShortcut($link.FullName).TargetPath)"
+Copy-Item -LiteralPath $link.FullName -Destination $workLink -Force
+Write-Host "Final shortcut target=$($shell.CreateShortcut($workLink).TargetPath)"
 if (-not $app -or -not $windows -or $app.CommandLine -notmatch '\s--updated(?:\s|$)' -or (Read-Registration).DisplayVersion -ne '0.2.3-alpha.2.5') { throw 'Upgrade did not relaunch the installed version with a visible window and --updated' }
