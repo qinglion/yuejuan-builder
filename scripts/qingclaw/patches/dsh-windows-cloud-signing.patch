@@ -1,0 +1,43 @@
+--- a/apps/desktop/scripts/package-target.ts
++++ b/apps/desktop/scripts/package-target.ts
+@@ -479,6 +479,23 @@
+         { cwd: APP_ROOT, env: electronBuilderEnv, timeoutMs: 60_000 })
+     })
+   }
++  // The cloud signer runs in separate CI steps so build subprocesses never inherit its credentials.
++  const cloudStage = environment.QINGCLAW_WINDOWS_BUILD_STAGE
++  if (cloudStage !== undefined) {
++    if (target.platform !== 'win32' || !invocation.unsigned || !invocation.directory) {
++      throw new Error('QingClaw cloud-signing stages require a Windows directory build')
++    }
++    if (cloudStage === 'dependencies') {
++      await execute(['run', 'prepare:packages'], targetEnv)
++      await execute(['run', 'prepare:dsh', '--defer-runtime-smoke'], downloadEnv)
++      return
++    }
++    if (cloudStage === 'assemble') {
++      await execute(desktopElectronBuilderArguments(target, true), electronBuilderEnv)
++      return
++    }
++    if (cloudStage !== 'primary') throw new Error(`Unknown QingClaw Windows build stage: ${cloudStage}`)
++  }
+   await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'], buildEnv, REPOSITORY_ROOT)
+   if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
+   let preparationFailure: { error: unknown } | undefined
+@@ -527,7 +544,7 @@
+     ], buildEnv, REPOSITORY_ROOT)
+   }
+   const prepareRuntime = () => executePreparation(
+-    ['run', 'prepare:runtime', ...(signPrimaryRuntime ? ['--defer-primary-runtime-smoke'] : [])], downloadEnv)
++    ['run', 'prepare:runtime', ...(signPrimaryRuntime || cloudStage === 'primary' ? ['--defer-primary-runtime-smoke'] : [])], downloadEnv)
+   if (target.platform === 'win32') {
+     const results = await Promise.allSettled([pack(), prepareRuntime()])
+     for (const result of results) if (result.status === 'rejected') throw result.reason
+@@ -535,6 +552,7 @@
+     await pack()
+     await prepareRuntime()
+   }
++  if (cloudStage === 'primary') return
+   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime'], electronBuilderEnv)
+   await execute(['run', 'prepare:packages'], targetEnv)
+   await execute(['run', 'prepare:dsh', ...(signPrimaryRuntime ? ['--defer-runtime-smoke'] : [])], downloadEnv)
