@@ -112,6 +112,12 @@ try {
     }
     if (-not $evidence.relaunched -or -not $evidence.visibleWindow) { throw 'Installed version did not relaunch with --updated and a visible top-level window' }
 } finally {
+    if ($prior -and -not $evidence.installedVersion) {
+        $observed = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object { $_.DisplayName -match '青狮|QingClaw' } | Select-Object -First 1
+        $evidence.installedVersion = $observed.DisplayVersion
+        $evidence.sameInstallLocation = $observed.InstallLocation -eq $prior.InstallLocation
+        if ($marker -and (Test-Path $marker)) { $evidence.userDataPreserved = (Get-Content $marker -Raw) -ceq $markerValue }
+    }
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
     $evidence | ConvertTo-Json | Tee-Object -FilePath upgrade-evidence.json
 }
