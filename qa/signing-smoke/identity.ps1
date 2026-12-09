@@ -21,6 +21,10 @@ Import-Certificate -FilePath "$area/signer.cer" -CertStoreLocation Cert:\LocalMa
 $signtool=Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
 if (!$signtool) {throw 'Windows SDK SignTool is missing'}
 $tsa="http://127.0.0.1:$(Get-Content "$area/port")/"
+"QA_TS_AREA=$area" >> $env:GITHUB_ENV
+"QA_OPENSSL=$openssl" >> $env:GITHUB_ENV
+"QA_PYTHON=$python" >> $env:GITHUB_ENV
+"QA_TSA_SCRIPT=$tsaScript" >> $env:GITHUB_ENV
 "QA_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
 "QA_THUMB=$($cert.Thumbprint)" >> $env:GITHUB_ENV
 "QA_TSA=$tsa" >> $env:GITHUB_ENV

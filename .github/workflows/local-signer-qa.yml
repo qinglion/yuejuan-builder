@@ -222,7 +222,7 @@ jobs:
           Get-ChildItem signing_app_input -File | ForEach-Object {
             $out="signing_app_output/$($_.Name)"
             Copy-Item $_.FullName $out
-            & $env:QA_SIGNTOOL sign /fd SHA256 /sha1 $env:QA_THUMB /tr $env:QA_TSA /td SHA256 $out
+            & $env:QA_PYTHON $env:QA_TSA_SCRIPT $env:QA_OPENSSL $env:QA_TS_AREA $out
             if ($LASTEXITCODE) { throw "Failed to sign $out" }
           }
 

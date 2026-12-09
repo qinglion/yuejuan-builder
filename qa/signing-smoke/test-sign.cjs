@@ -1,4 +1,5 @@
 const { execFileSync } = require('node:child_process');
-module.exports = async function verifySigner(config) {
-  execFileSync(process.env.QA_SIGNTOOL, ['sign','/fd','SHA256','/sha1',process.env.QA_THUMB,'/tr',process.env.QA_TSA,'/td','SHA256',config.path], {stdio:'inherit'});
+module.exports = async function sign(config) {
+  const { QA_PYTHON, QA_TSA_SCRIPT, QA_OPENSSL, QA_TS_AREA } = process.env;
+  execFileSync(QA_PYTHON, [QA_TSA_SCRIPT, QA_OPENSSL, QA_TS_AREA, config.path], {stdio:'inherit'});
 };
