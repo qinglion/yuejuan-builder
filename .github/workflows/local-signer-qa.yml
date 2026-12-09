@@ -1,0 +1,16 @@
+name: Local Authenticode identity check
+on:
+  push:
+    branches: [verify/installer-signing-smoke-dec10]
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Local code-signing and timestamp setup
+        shell: pwsh
+        run: ./qa/signing-smoke/identity.ps1

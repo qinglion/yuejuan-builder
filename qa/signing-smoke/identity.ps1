@@ -1,0 +1,30 @@
+$ErrorActionPreference='Stop'
+$area=Join-Path $env:RUNNER_TEMP 'qa-timestamp'
+New-Item -ItemType Directory $area | Out-Null
+$openssl=Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
+if (!(Test-Path $openssl)) { $openssl=(Get-Command openssl.exe).Source }
+$python=(Get-Command python.exe).Source
+$tsaScript=Join-Path $PSScriptRoot 'tsa.py'
+$server=Start-Process -FilePath $python -ArgumentList @('-u',"`"$tsaScript`"","`"$openssl`"","`"$area`"") -RedirectStandardError "$area/tsa-stderr.log" -RedirectStandardOutput "$area/tsa-out.log" -PassThru -WindowStyle Hidden
+for($i=0;$i -lt 45 -and !(Test-Path "$area/port");$i++){
+  if($server.HasExited){Get-Content "$area/tsa-stderr.log"; throw "Local TSA startup failed"}
+  Start-Sleep -Seconds 1
+}
+if(!(Test-Path "$area/port")){throw 'Local TSA did not become ready'}
+Import-Certificate -FilePath "$area/root.cer" -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+$cert=New-SelfSignedCertificate -Subject 'CN=QingClaw Installer QA' -Type CodeSigningCert -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy NonExportable -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+Export-Certificate -Cert $cert -FilePath "$area/signer.cer" | Out-Null
+Import-Certificate -FilePath "$area/signer.cer" -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+$signtool=Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+if (!$signtool) {throw 'Windows SDK SignTool is missing'}
+$tsa="http://127.0.0.1:$(Get-Content "$area/port")/"
+"QA_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+"QA_THUMB=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+"QA_TSA=$tsa" >> $env:GITHUB_ENV
+$proof="$area/check.exe"
+Copy-Item "$env:SystemRoot/system32/where.exe" $proof
+& $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /tr $tsa /td SHA256 $proof
+if ($LASTEXITCODE) {Get-Content "$area/tsa-stderr.log";throw 'Local signing and timestamp preflight failed'}
+$s=Get-AuthenticodeSignature $proof
+Write-Host "QA identity preflight: $($s.Status); $($s.SignerCertificate.Subject); $($s.TimeStamperCertificate.Subject)"
+if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Thumbprint -ne $cert.Thumbprint -or !$s.TimeStamperCertificate) {throw 'Untrusted QA identity'}
