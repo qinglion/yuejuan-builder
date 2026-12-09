@@ -71,7 +71,7 @@ jobs:
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.3'
+          node-version: '24.9.0'
 
       - name: Activate pnpm 11.28.5
         run: |

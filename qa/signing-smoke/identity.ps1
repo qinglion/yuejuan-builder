@@ -24,8 +24,8 @@ $tsa="http://127.0.0.1:$(Get-Content "$area/port")/"
 "QA_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
 "QA_THUMB=$($cert.Thumbprint)" >> $env:GITHUB_ENV
 "QA_TSA=$tsa" >> $env:GITHUB_ENV
-$proof="$area/check.exe"
-Copy-Item "$env:SystemRoot/system32/where.exe" $proof
+$proof="$area/check.dll"
+Add-Type -TypeDefinition 'public static class LocalQaSignatureProbe { public static int Value() { return 1; } }' -OutputAssembly $proof
 Write-Host 'Verifying the local code signing and timestamp certificate'
 & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /tr $tsa /td SHA256 $proof
 if ($LASTEXITCODE) {Get-Content "$area/tsa-stderr.log";throw 'Local signing and timestamp preflight failed'}
