@@ -1,4 +1,4 @@
-name: Local Authenticode identity check
+name: Verify QingClaw installer signature chain
 on:
   push:
     branches: [verify/installer-signing-smoke-dec10]
@@ -7,10 +7,286 @@ permissions:
 jobs:
   qa:
     runs-on: windows-2022
+    timeout-minutes: 100
+    env:
+      QINGCLAW_VERSION: 0.2.3-alpha.4.99
+      QINGCLAW_DEPLOYMENT: production
+      QINGCLAW_CHANNEL: stable
+      QINGCLAW_QUALITY: stable
+      QINGCLAW_WIN_UPDATE_URL: https://example.invalid/qa/
+      DSH_PACKAGING_PRESET: production
+      DSH_DESKTOP_UPDATE_CHANNEL: stable
+      WIN_UNPACKED: ${{ github.workspace }}/qingclaw-dsh/apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked
+      QINGCLAW_INSTALLER_FRAME: ${{ github.workspace }}/qingclaw-dsh/apps/desktop/.desktop-build/targets/win-x64/installer-ui/window-frame.dll
+      QINGCLAW_WIN_OUTPUT: ${{ github.workspace }}/qingclaw-win-artifacts
+      QINGCLAW_WIN_SIGN_HOOK: ${{ github.workspace }}/qa-tools/qa/signing-smoke/test-sign.cjs
+      QINGCLAW_WIN_NSIS_CONFIG: ${{ github.workspace }}/scripts/qingclaw/win-nsis.config.mjs
+      QINGCLAW_DSH_ROOT: ${{ github.workspace }}/qingclaw-dsh
     steps:
-      - uses: actions/checkout@v4
+      - name: Configure Git line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout exact builder candidate
+        uses: actions/checkout@v4
         with:
+          ref: cb2ab357425ab036e32cfd72f29cf07cc65e343a
           persist-credentials: false
-      - name: Local code-signing and timestamp setup
+
+      - name: Checkout test utilities
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: qa-tools
+          persist-credentials: false
+
+      - name: Checkout exact QingClaw client
+        uses: actions/checkout@v4
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 6a5ee0b9dae2c77dd85d3c500f1432718608bf91
+          path: qingclaw-dsh
+          persist-credentials: false
+
+      - name: Set up isolated test signer and local timestamp authority
         shell: pwsh
-        run: ./qa/signing-smoke/identity.ps1
+        run: ./qa-tools/qa/signing-smoke/identity.ps1
+
+      - name: Apply QingClaw packaging patch
+        working-directory: qingclaw-dsh
+        shell: bash
+        run: git apply "${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-packaging.patch"
+
+      - name: Apply QingClaw installer theme
+        working-directory: qingclaw-dsh
+        shell: bash
+        # The installer paints its own controls; this carries the QingClaw palette into
+        # the NSIS theme and the native progress page while the checkout keeps the
+        # upstream installer sources. A drifted patch fails here, before packaging.
+        run: |
+          patch="${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-installer-ui.patch"
+          git apply --check "${patch}"
+          git apply "${patch}"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+
+      - name: Activate pnpm 11.28.5
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.28.5 --activate
+
+      - name: Apply QingClaw brand packaging inputs
+        working-directory: qingclaw-dsh
+        shell: bash
+        # The application icons and installer copy live upstream; this applies the
+        # distribution's artwork and product name to the staged checkout.
+        run: node scripts/qingclaw/brand-assets.mjs
+
+      - name: Prepare packaging configuration
+        env:
+          QINGCLAW_CONFIG_DIR: ${{ runner.temp }}/qingclaw-packaging
+          QINGCLAW_TEST_RELEASE_ID: ''
+          QINGCLAW_PUBLISH_ONLY: '1'
+          QINGCLAW_PLATFORM: windows
+        run: node scripts/qingclaw/write-packaging-config.mjs
+
+      - name: Verify branded packaging inputs
+        working-directory: qingclaw-dsh
+        shell: bash
+        # Fails when the brand step above did not reach every input.
+        run: node scripts/qingclaw/brand-assets.mjs --check
+
+      - name: Install DSH dependencies
+        working-directory: qingclaw-dsh
+        env:
+          # TypeScript follows real paths when resolving relative declarations. On Windows a hard link
+          # can resolve to a pnpm store hash instead of the package tree.
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD: copy
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and stage Windows Computer Use helper
+        # Publish from this QingClaw checkout and stage into the provider package so
+        # the unsigned win-unpacked build carries it; the existing SSL.com signing
+        # pass then authenticodes the helper PE files with the rest of the tree.
+        # Never download or reuse official DeepSeek helper artifacts.
+        working-directory: qingclaw-dsh
+        shell: pwsh
+        run: |
+          $csproj = 'packages/experimental/cua-windows/native/entry/CuaWindows.csproj'
+          if (-not (Test-Path $csproj)) {
+            Write-Host '::warning::This source predates the Windows Computer Use helper; no helper is staged.'
+            exit 0
+          }
+          dotnet restore packages/experimental/cua-windows/native/cua-windows.slnx --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project packages/experimental/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish $csproj --configuration Release --runtime win-x64 --self-contained true --no-restore --output dist/cua-helper-win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $directory = 'dist/cua-helper-win-x64'
+          $exe = Join-Path $directory 'dsh-cua-windows.exe'
+          if (-not (Test-Path $exe -PathType Leaf)) { throw "helper executable is missing: $exe" }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $commit = (& git rev-parse HEAD).Trim()
+          $sdk = (& dotnet --version).Trim()
+          $keyBytes = [Text.Encoding]::UTF8.GetBytes("$commit`n$sdk`nwin-x64")
+          $buildKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($keyBytes)).ToLowerInvariant()
+          $files = [ordered]@{}
+          Get-ChildItem $directory -Recurse -File | Sort-Object FullName | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($directory, $_.FullName) -replace '\\', '/'
+            $files[$relative] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          # sha256 is the executable alias of files[dsh-cua-windows.exe].
+          # signing describes this publish output; the application signing pass
+          # authenticodes the staged PE files afterwards.
+          $metadata = [ordered]@{
+            schemaVersion = 1
+            platform = 'windows'
+            buildKey = $buildKey
+            version = $version
+            commit = $commit
+            architecture = 'x64'
+            executable = 'dsh-cua-windows.exe'
+            sha256 = $files['dsh-cua-windows.exe']
+            signing = 'unsigned'
+            files = $files
+          }
+          $json = $metadata | ConvertTo-Json -Depth 5
+          Set-Content -Path (Join-Path $directory 'cua-helper.json') -Value "$json`n" -NoNewline -Encoding utf8NoBOM
+          $destination = 'packages/experimental/cua-windows/native/bin/win-x64'
+          if (Test-Path $destination) { throw "Windows helper staging requires an empty native/bin/win-x64: $destination" }
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Copy-Item -Path (Join-Path $directory '*') -Destination $destination -Recurse
+          Write-Host "Windows CUA helper staged for commit $commit"
+
+      - name: Build unsigned win-unpacked
+        working-directory: qingclaw-dsh
+        shell: bash
+        env:
+          DSH_PACKAGING_CONFIG_DIR: ${{ runner.temp }}/qingclaw-packaging
+          TAR_OPTIONS: --force-local
+        run: >-
+          pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:dir --
+          --unsigned --build-version "${QINGCLAW_VERSION}"
+
+      - name: Write updater configuration
+        shell: bash
+        env:
+          QINGCLAW_WIN_UNPACKED: ${{ env.WIN_UNPACKED }}
+        run: node scripts/qingclaw/write-win-update-config.mjs
+
+      - name: Prepare application payload for signing
+        shell: pwsh
+        run: |
+          ./scripts/windows-signing.ps1 `
+            -Mode Prepare `
+            -SourceRoot "$env:WIN_UNPACKED" `
+            -AdditionalFile "$env:QINGCLAW_INSTALLER_FRAME" `
+            -StagingDir signing_app_input `
+            -MappingPath signing_app_mapping.json `
+            -Extensions @('.exe', '.dll')
+
+      - name: Exercise missing file and default signing scope
+        shell: pwsh
+        run: |
+          $threw=$false
+          try {
+            ./scripts/windows-signing.ps1 -Mode Prepare -SourceRoot $env:WIN_UNPACKED -AdditionalFile "$env:RUNNER_TEMP/nonexistent-window-frame.dll" -StagingDir missing-in -MappingPath missing.json -Extensions @('.exe','.dll')
+          } catch {
+            if ($_.Exception.Message -notmatch 'nonexistent-window-frame') { throw }
+            $threw=$true
+            Write-Host "Expected missing-frame rejection: $_"
+          }
+          if (!$threw) { throw 'Missing frame was accepted' }
+          ./scripts/windows-signing.ps1 -Mode Prepare -SourceRoot $env:WIN_UNPACKED -StagingDir default-in -MappingPath default.json -Extensions @('.exe','.dll')
+          $legacy=@(Get-ChildItem default-in -File).Count
+          $total=@(Get-ChildItem signing_app_input -File).Count
+          Write-Host "Default payload count $legacy; explicit frame payload count $total"
+          if ($total -ne $legacy+1) { throw 'Unexpected change in existing signing scope' }
+          Remove-Item default-in -Recurse
+
+      - name: Sign staged input with ephemeral Authenticode identity
+        shell: pwsh
+        run: |
+          Copy-Item $env:QINGCLAW_INSTALLER_FRAME "$env:RUNNER_TEMP/qa-unsigned-frame.dll"
+          if ((Get-AuthenticodeSignature $env:QINGCLAW_INSTALLER_FRAME).Status -ne 'NotSigned') { throw 'Expected a freshly compiled unsigned frame' }
+          New-Item -ItemType Directory signing_app_output | Out-Null
+          Get-ChildItem signing_app_input -File | ForEach-Object {
+            $out="signing_app_output/$($_.Name)"
+            Copy-Item $_.FullName $out
+            & $env:QA_SIGNTOOL sign /fd SHA256 /sha1 $env:QA_THUMB /tr $env:QA_TSA /td SHA256 $out
+            if ($LASTEXITCODE) { throw "Failed to sign $out" }
+          }
+
+      - name: Restore signed application payload
+        shell: pwsh
+        run: |
+          ./scripts/windows-signing.ps1 `
+            -Mode RestoreAndVerify `
+            -SourceRoot "$env:WIN_UNPACKED" `
+            -AdditionalFile "$env:QINGCLAW_INSTALLER_FRAME" `
+            -SignedDir signing_app_output `
+            -MappingPath signing_app_mapping.json `
+            -Extensions @('.exe', '.dll')
+
+      - name: Build signed NSIS installer
+        shell: bash
+        env:
+          DSH_PACKAGING_CONFIG_DIR: ${{ runner.temp }}/qingclaw-packaging
+          DSH_DESKTOP_APP_ID: com.qinglion.qingclaw
+        run: |
+          mkdir -p "${QINGCLAW_WIN_OUTPUT}"
+          cd qingclaw-dsh/apps/desktop
+          npx --no-install electron-builder --win nsis --x64 \
+            --prepackaged "${WIN_UNPACKED}" \
+            --config "${QINGCLAW_WIN_NSIS_CONFIG}" \
+            --publish never
+
+      - name: Verify both NSIS layers with the submitted gate
+        shell: pwsh
+        run: |
+          $installer=@(Get-ChildItem $env:QINGCLAW_WIN_OUTPUT -Filter '*.exe')
+          if ($installer.Count -ne 1) { throw "Expected one signed installer" }
+          ./scripts/qingclaw/verify-windows-installer-frame.ps1 -Installer $installer[0].FullName -FrameLibrary $env:QINGCLAW_INSTALLER_FRAME -ExpectedPublisher 'QingClaw Installer QA'
+          Copy-Item $env:QINGCLAW_INSTALLER_FRAME "$env:RUNNER_TEMP/qa-signed-frame.dll"
+          Copy-Item "$env:RUNNER_TEMP/qa-unsigned-frame.dll" $env:QINGCLAW_INSTALLER_FRAME -Force
+          Write-Host "Positive finished installer SHA256: $((Get-FileHash $installer[0].FullName).Hash)"
+
+      - name: Build second signed installer with unsigned frame
+        shell: bash
+        env:
+          DSH_PACKAGING_CONFIG_DIR: ${{ runner.temp }}/qingclaw-packaging
+          QINGCLAW_WIN_OUTPUT: ${{ runner.temp }}/unsigned-frame-nsis
+          DSH_DESKTOP_APP_ID: com.qinglion.qingclaw
+        run: |
+          mkdir -p "${QINGCLAW_WIN_OUTPUT}"
+          cd qingclaw-dsh/apps/desktop
+          npx --no-install electron-builder --win nsis --x64 \
+            --prepackaged "${WIN_UNPACKED}" \
+            --config "${QINGCLAW_WIN_NSIS_CONFIG}" \
+            --publish never
+
+      - name: Require rejection of a signed installer embedding the unsigned DLL
+        shell: pwsh
+        run: |
+          $installer=@(Get-ChildItem "$env:RUNNER_TEMP/unsigned-frame-nsis" -Filter '*.exe')
+          if ($installer.Count -ne 1) { throw "Expected one negative-control installer" }
+          $outer=Get-AuthenticodeSignature $installer[0].FullName
+          if ($outer.Status -ne 'Valid' -or !$outer.TimeStamperCertificate) { throw 'Negative fixture outer signature is invalid' }
+          $blocked=$false
+          try {
+            ./scripts/qingclaw/verify-windows-installer-frame.ps1 -Installer $installer[0].FullName -FrameLibrary "$env:RUNNER_TEMP/qa-signed-frame.dll" -ExpectedPublisher 'QingClaw Installer QA'
+          } catch {
+            if ($_.Exception.Message -notmatch 'hash|differ|window-frame.dll|frame DLL') { throw }
+            Write-Host "Expected unsigned-frame rejection: $_"
+            $blocked=$true
+          }
+          if (!$blocked) { throw 'The unsigned frame passed the final release gate' }
