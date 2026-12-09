@@ -1,7 +1,7 @@
 /** Compare the application shipped inside NSIS with its signed build directory. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { createReadStream, lstatSync } from 'node:fs'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -69,7 +69,9 @@ const [reference, actual] = await Promise.all([indexFiles(source), indexFiles(pa
 // Some 7-Zip NSIS versions strip that directory variable when extracting members.
 for (const parent of [installer, join(installer, '$INSTDIR')]) {
   const resources = join(parent, 'resources')
-  if (!(await stat(resources, { throwIfNoEntry: false }))) continue
+  const directory = lstatSync(resources, { throwIfNoEntry: false })
+  if (!directory) continue
+  assert.ok(directory.isDirectory(), `Unexpected NSIS resources directory: ${resources}`)
   if ((await windowsRuntimeCode(resources)).length) throw new Error('Found executable code outside the application archive')
   for (const [name, file] of await indexFiles(parent, 'resources')) {
     assert.ok(!actual.has(name), `Duplicate NSIS application member: ${name}`)
