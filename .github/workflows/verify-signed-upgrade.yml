@@ -1,0 +1,48 @@
+name: Verify signed QingClaw Windows upgrade
+on:
+  push:
+    branches: [verify/windows-upgrade-20261209]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    name: Signed upgrade (${{ matrix.scenario }})
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [updater, installer, missing-shortcut-target]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-0.2.3-alpha.2.5
+          run-id: 47141010234
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-0.2.3-alpha.4.1
+          run-id: 48302037041
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install the released app and verify its upgrade on Windows
+        shell: pwsh
+        run: ./qa/windows-upgrade/upgrade.ps1 -Scenario '${{ matrix.scenario }}'
+      - name: Retain test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-upgrade-${{ matrix.scenario }}
+          path: |
+            upgrade-evidence.json
+            feed-requests.log
+          retention-days: 7
+          if-no-files-found: warn
