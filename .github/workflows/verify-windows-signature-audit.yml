@@ -1,0 +1,40 @@
+name: Inspect existing QingClaw Windows signatures
+on:
+  push:
+    branches: [verify/windows-signature-audit-20261210]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    name: Inspect ${{ matrix.version }}
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '0.2.3-alpha.2.5'
+            source: '47141010234'
+          - version: '0.2.3-alpha.4.1'
+            source: '48302037041'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-${{ matrix.version }}
+          run-id: ${{ matrix.source }}
+          github-token: ${{ github.token }}
+          path: existing
+      - name: Inspect the signed installer, transient helpers and application
+        run: ./qa/windows-signature/inspect.ps1 -Version '${{ matrix.version }}'
+        shell: pwsh
+      - name: Retain the per-file result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signature-audit-${{ matrix.version }}
+          path: audit-results/
+          retention-days: 14
