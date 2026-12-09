@@ -58,6 +58,7 @@ jobs:
       DSH_PACKAGING_PRESET: ${{ inputs.deployment }}
       DSH_DESKTOP_UPDATE_CHANNEL: ${{ inputs.channel }}
       WIN_UNPACKED: ${{ github.workspace }}/qingclaw-dsh/apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked
+      QINGCLAW_INSTALLER_FRAME: ${{ github.workspace }}/qingclaw-dsh/apps/desktop/.desktop-build/targets/win-x64/installer-ui/window-frame.dll
       QINGCLAW_WIN_OUTPUT: ${{ github.workspace }}/qingclaw-win-artifacts
       QINGCLAW_WIN_SIGN_HOOK: ${{ github.workspace }}/scripts/esigner-windows.cjs
       QINGCLAW_WIN_NSIS_CONFIG: ${{ github.workspace }}/scripts/qingclaw/win-nsis.config.mjs
@@ -268,6 +269,7 @@ jobs:
           ./scripts/windows-signing.ps1 `
             -Mode Prepare `
             -SourceRoot "$env:WIN_UNPACKED" `
+            -AdditionalFile "$env:QINGCLAW_INSTALLER_FRAME" `
             -StagingDir signing_app_input `
             -MappingPath signing_app_mapping.json `
             -Extensions @('.exe', '.dll')
@@ -295,6 +297,7 @@ jobs:
           ./scripts/windows-signing.ps1 `
             -Mode RestoreAndVerify `
             -SourceRoot "$env:WIN_UNPACKED" `
+            -AdditionalFile "$env:QINGCLAW_INSTALLER_FRAME" `
             -SignedDir signing_app_output `
             -MappingPath signing_app_mapping.json `
             -Extensions @('.exe', '.dll')
@@ -322,11 +325,10 @@ jobs:
           $installers = @(Get-ChildItem -Path $env:QINGCLAW_WIN_OUTPUT -Filter '*.exe' -File)
           if ($installers.Count -eq 0) { throw 'electron-builder produced no installer' }
           foreach ($installer in $installers) {
-            $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
-            if ($signature.Status -ne 'Valid') {
-              throw "Invalid signature for $($installer.Name): $($signature.Status)"
-            }
-            Write-Host "verified $($installer.Name): $($signature.SignerCertificate.Subject)"
+            ./scripts/qingclaw/verify-windows-installer-frame.ps1 `
+              -Installer $installer.FullName `
+              -FrameLibrary "$env:QINGCLAW_INSTALLER_FRAME" `
+              -ExpectedPublisher 'Shenzhen Qinglion Technology Co., Ltd.'
             node scripts/qingclaw/verify-win-update-config.mjs $installer.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

@@ -10,7 +10,8 @@ param(
   [string]$StagingDir,
   [string]$SignedDir,
   [string]$MappingPath,
-  [string[]]$Extensions = @('.exe', '.dll')
+  [string[]]$Extensions = @('.exe', '.dll'),
+  [string]$AdditionalFile
 )
 
 Set-StrictMode -Version Latest
@@ -26,21 +27,6 @@ function Get-NormalizedExtensions {
     }
     $value
   } | Sort-Object -Unique)
-}
-
-function Get-SignableFiles {
-  param(
-    [string]$Root,
-    [string[]]$AllowedExtensions
-  )
-
-  # SSL.com batch_sign accepts at most 100 files per job, while
-  # resources/app.asar.unpacked holds hundreds of third-party binaries that
-  # Windows does not need re-signed. Sign the application's own root
-  # executables and DLLs here; the NSIS installer is signed separately.
-  return @(Get-ChildItem -LiteralPath $Root -File |
-    Where-Object { $AllowedExtensions -contains $_.Extension.ToLowerInvariant() } |
-    Sort-Object FullName)
 }
 
 function Assert-RootExecutable {
@@ -87,6 +73,22 @@ function Assert-ValidSignature {
 $sourceRootPath = (Resolve-Path -LiteralPath $SourceRoot).Path
 $normalizedExtensions = Get-NormalizedExtensions -Values $Extensions
 
+# Keep the shared signing batch limited to root binaries plus the file explicitly
+# supplied by the caller. QingClaw builds its NSIS frame outside win-unpacked.
+$files = @(Get-ChildItem -LiteralPath $sourceRootPath -File |
+  Where-Object { $normalizedExtensions -contains $_.Extension.ToLowerInvariant() } |
+  Sort-Object FullName)
+Assert-RootExecutable -Root $sourceRootPath -Files $files
+if ($AdditionalFile) {
+  $additional = Get-Item -LiteralPath $AdditionalFile -ErrorAction Stop
+  if ($additional -isnot [System.IO.FileInfo] -or $normalizedExtensions -notcontains $additional.Extension) {
+    throw "Expected a signable file at: $AdditionalFile"
+  }
+  if ($files.FullName -notcontains $additional.FullName) {
+    $files += $additional
+  }
+}
+
 switch ($Mode) {
   'Prepare' {
     if ([string]::IsNullOrWhiteSpace($StagingDir)) {
@@ -103,14 +105,9 @@ switch ($Mode) {
     New-Item -ItemType Directory -Path $stagingDirPath -Force | Out-Null
     New-Item -ItemType Directory -Path (Split-Path -Parent $mappingPathFull) -Force | Out-Null
 
-    $files = @(Get-SignableFiles -Root $sourceRootPath -AllowedExtensions $normalizedExtensions)
-    if ($files.Count -eq 0) {
-      throw "No signable files found in: $sourceRootPath"
-    }
     if ($files.Count -gt 100) {
       throw "SSL.com batch_sign supports at most 100 files; found $($files.Count) in: $sourceRootPath"
     }
-    Assert-RootExecutable -Root $sourceRootPath -Files $files
 
     $entries = @()
     for ($index = 0; $index -lt $files.Count; $index++) {
@@ -150,30 +147,32 @@ switch ($Mode) {
       throw "Signing manifest contains no files: $mappingPathFull"
     }
 
+    if ($files.Count -ne $entries.Count) {
+      throw "Signable file count changed during signing: expected $($entries.Count), found $($files.Count)"
+    }
+    $destinations = @{}
+    foreach ($file in $files) {
+      $relativePath = [System.IO.Path]::GetRelativePath($sourceRootPath, $file.FullName)
+      $destinations[$relativePath] = $file.FullName
+    }
     foreach ($entry in $entries) {
+      $relativePath = [string]$entry.relativePath
+      if (-not $destinations.ContainsKey($relativePath)) {
+        throw "Unexpected or duplicate signing destination: $relativePath"
+      }
+      $destinationPath = $destinations[$relativePath]
+      $destinations.Remove($relativePath)
       $signedPath = Join-Path $signedDirPath $entry.stagedName
-      $destinationPath = Join-Path $sourceRootPath $entry.relativePath
       if (-not (Test-Path -LiteralPath $signedPath -PathType Leaf)) {
         throw "Signing service did not return: $($entry.stagedName)"
       }
       Copy-Item -LiteralPath $signedPath -Destination $destinationPath -Force
       Assert-ValidSignature -Path $destinationPath
     }
-
-    $allFiles = @(Get-SignableFiles -Root $sourceRootPath -AllowedExtensions $normalizedExtensions)
-    Assert-RootExecutable -Root $sourceRootPath -Files $allFiles
-    if ($allFiles.Count -ne $entries.Count) {
-      throw "Signable file count changed during signing: expected $($entries.Count), found $($allFiles.Count)"
-    }
     Write-Host "Restored and verified $($entries.Count) signed file(s)."
   }
 
   'VerifyTree' {
-    $files = @(Get-SignableFiles -Root $sourceRootPath -AllowedExtensions $normalizedExtensions)
-    if ($files.Count -eq 0) {
-      throw "No signable files found in: $sourceRootPath"
-    }
-    Assert-RootExecutable -Root $sourceRootPath -Files $files
     foreach ($file in $files) {
       Assert-ValidSignature -Path $file.FullName
     }
