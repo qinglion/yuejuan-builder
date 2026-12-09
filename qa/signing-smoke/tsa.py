@@ -50,10 +50,10 @@ if artifacts:
     import threading
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    for artifact in artifacts:
+    for start in range(0,len(artifacts),100):
         subprocess.run([os.environ["QA_SIGNTOOL"], "sign", "/fd", "SHA256", "/sha1",
                         os.environ["QA_THUMB"], "/tr", "http://127.0.0.1:" + str(server.server_port),
-                        "/td", "SHA256", artifact], check=True)
+                        "/td", "SHA256", *artifacts[start:start+100]], check=True)
     server.shutdown()
 else:
     pathlib.Path("port").write_text(str(server.server_port))

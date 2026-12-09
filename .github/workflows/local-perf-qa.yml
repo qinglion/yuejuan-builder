@@ -1,0 +1,47 @@
+name: Measure disposable Authenticode batch throughput
+on:
+  push:
+    branches: [verify/installer-sign-perf-dec10]
+permissions:
+  contents: read
+jobs:
+  batch:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate a disposable signer and local timestamp CA
+        shell: pwsh
+        run: ./qa/signing-smoke/identity.ps1
+      - name: Sign 500 distinct PE hashes in groups of at most 100 and verify every signature
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $fixture=Join-Path $env:RUNNER_TEMP 'perftest'
+          New-Item -ItemType Directory $fixture | Out-Null
+          $src=Join-Path $fixture 'base.dll'
+          Add-Type -TypeDefinition 'public static class PerfFixture {public static int Value() {return 1;}}' -OutputAssembly $src
+          $bytes=[IO.File]::ReadAllBytes($src)
+          $files=foreach($i in 1..500) {
+            $path=Join-Path $fixture "sample-$i.dll"
+            [IO.File]::WriteAllBytes($path, [byte[]]($bytes+[BitConverter]::GetBytes($i)))
+            $path
+          }
+          $unique=@($files|ForEach-Object {(Get-FileHash $_).Hash}|Sort-Object -Unique)
+          if ($unique.Count -ne 500) {throw 'Fixture hashes collided'}
+          $clock=[Diagnostics.Stopwatch]::StartNew()
+          foreach($batch in 0..4) {
+            $members=$files[($batch*100)..($batch*100+99)]
+            & $env:QA_PYTHON $env:QA_TSA_SCRIPT $env:QA_OPENSSL $env:QA_TS_AREA @members 2>&1 | Out-File -Append "$fixture/sign.log"
+            if ($LASTEXITCODE) { Get-Content "$fixture/sign.log" -Tail 12; throw "Batch $batch failed" }
+            Write-Host "Signed batch $($batch+1): 100 distinct files"
+          }
+          $elapsed=$clock.Elapsed.TotalSeconds
+          $clock.Restart()
+          foreach($path in $files) {
+            $s=Get-AuthenticodeSignature $path
+            if ($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate -or $s.SignerCertificate.Thumbprint -ne $env:QA_THUMB) {throw "Verification failed: $path"}
+          }
+          Write-Host "500 unique PE files, 5 batches of 100, all timestamped Authenticode signatures Valid; local signing took $elapsed seconds; Windows verification took $($clock.Elapsed.TotalSeconds) seconds"

@@ -14,9 +14,12 @@ for($i=0;$i -lt 45 -and !(Test-Path "$area/port");$i++){
 if(!(Test-Path "$area/port")){throw 'Local TSA did not become ready'}
 Write-Host 'Adding the public test certificate to the machine trust store'
 Import-Certificate -FilePath "$area/root.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
-$cert=New-SelfSignedCertificate -Subject 'CN=QingClaw Installer QA' -Type CodeSigningCert -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy NonExportable -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+$cert=New-SelfSignedCertificate -Subject 'CN=QingClaw Installer QA, O=QingClaw QA, C=CN' -Type CodeSigningCert -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy NonExportable -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
 Export-Certificate -Cert $cert -FilePath "$area/signer.cer" | Out-Null
 Write-Host 'Adding the public test certificate to the machine trust store'
+$pem=[Security.Cryptography.PemEncoding]::WriteString('CERTIFICATE',$cert.RawData)
+[IO.File]::WriteAllText("$area/signer.pem",$pem)
+"QINGCLAW_SIGNING_CERT_FILE=$area/signer.pem" >> $env:GITHUB_ENV
 Import-Certificate -FilePath "$area/signer.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 $signtool=Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
 if (!$signtool) {throw 'Windows SDK SignTool is missing'}
