@@ -7,6 +7,10 @@ const { spawn } = require('child_process')
 let signingQueue = Promise.resolve()
 let stagingCounter = 0
 
+// CodeSignTool v1.3.0 prints both verdicts on stdout and exits successfully in either case.
+const cleanScan = 'code object is not a malware. You can proceed signing this code object'
+const blockedScan = 'code object is a malware. This code object cannot be signed using eSigner'
+
 function run(command, args, options = {}, timeoutMs = 10 * 60 * 1000) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
@@ -87,6 +91,10 @@ function codeSignTool() {
         operation === 'batch_sign' ? 60 * 60 * 1000 : undefined)
       const output = `${result.stdout}\n${result.stderr}`
       if (/(Error|Exception|Missing required option|Unmatched argument)/.test(output)) throw new Error(output)
+      if (operation === 'scan_code') {
+        const verdicts = result.stdout.split(/\r?\n/u).map(line => line.trim()).filter(line => line === cleanScan || line === blockedScan)
+        if (verdicts.length !== 1 || verdicts[0] !== cleanScan) throw new Error('CodeSignTool did not return a clean malware scan verdict')
+      }
     } catch (error) {
       throw new Error(redact(error.message ?? error, secrets))
     }
@@ -114,10 +122,21 @@ async function submitBatch(inputDirectory, outputDirectory) {
   const invoke = codeSignTool()
   // Match sslcom/esigner-codesign v1: malware_block on a batch is a scan per file.
   // CodeSignTool accepts -override and -malware_block only for the single-file sign command.
-  for (const name of names) await invoke('scan_code', [`-input_file_path=${path.join(input, name)}`])
-  record({ operation: 'batch_sign', status: 'requested', files: names, count: names.length })
-  console.log(`Submitting ${names.length} scanned files to eSigner`)
-  await invoke('batch_sign', [`-input_dir_path=${input}`, `-output_dir_path=${output}`])
+  // Its PE hash implementation pads the file in place. Keep the bytes in the signing
+  // plan intact for checkpoint verification and future cache lookups.
+  const scratch = fs.mkdtempSync(path.join(path.dirname(output), '.esigner-input-'))
+  try {
+    for (const name of names) {
+      const copy = path.join(scratch, name)
+      fs.copyFileSync(path.join(input, name), copy, fs.constants.COPYFILE_FICLONE)
+      await invoke('scan_code', [`-input_file_path=${copy}`])
+    }
+    record({ operation: 'batch_sign', status: 'requested', files: names, count: names.length })
+    console.log(`Submitting ${names.length} scanned files to eSigner`)
+    await invoke('batch_sign', [`-input_dir_path=${scratch}`, `-output_dir_path=${output}`])
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
   const received = fs.readdirSync(output, { withFileTypes: true })
   if (received.length !== names.length || received.some(entry => !entry.isFile() || !names.includes(entry.name))) {
     throw new Error(`Incomplete eSigner batch output: ${output}`)

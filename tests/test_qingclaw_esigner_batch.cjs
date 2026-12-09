@@ -26,7 +26,8 @@ test('batch signing scans each input, reports the number submitted and fails bef
     process.env[key] = value
   }
   const calls = []
-  let failScan = false
+  const clean = 'code object is not a malware. You can proceed signing this code object'
+  let scanOutput = clean
   let omitOutput = false
   t.mock.method(childProcess, 'spawn', (binary, args, options) => {
     assert.equal(path.basename(binary), 'java.exe')
@@ -40,17 +41,23 @@ test('batch signing scans each input, reports the number submitted and fails bef
     for (const flag of flags) assert.doesNotMatch(flag, /^-(?:malware_block|override)=/)
     calls.push(operation)
     if (operation === 'scan_code') {
-      assert.ok(flags.some(flag => flag.startsWith('-input_file_path=') && fs.existsSync(flag.slice('-input_file_path='.length))))
+      const file = flags.find(flag => flag.startsWith('-input_file_path=')).slice('-input_file_path='.length)
+      assert.notEqual(path.dirname(file), input)
+      assert.equal(fs.readFileSync(file, 'utf8'), 'fixture')
+      // The real PE reader calls PEFile.pad(8), which modifies unaligned inputs.
+      fs.appendFileSync(file, Buffer.alloc(1))
     } else {
       assert.equal(operation, 'batch_sign')
-      assert.ok(flags.includes(`-input_dir_path=${input}`) && flags.includes(`-output_dir_path=${output}`))
-      if (!omitOutput) for (const file of fs.readdirSync(input)) fs.copyFileSync(path.join(input, file), path.join(output, file))
+      const scanned = flags.find(flag => flag.startsWith('-input_dir_path=')).slice('-input_dir_path='.length)
+      assert.notEqual(scanned, input)
+      assert.ok(flags.includes(`-output_dir_path=${output}`))
+      if (!omitOutput) for (const file of fs.readdirSync(scanned)) fs.copyFileSync(path.join(scanned, file), path.join(output, file))
     }
     const child = new EventEmitter()
     child.stdout = new PassThrough()
     child.stderr = new PassThrough()
     queueMicrotask(() => {
-      if (failScan) child.stdout.write(`Error: ${env.ES_PASSWORD} ${env.ES_USERNAME} ${env.CREDENTIAL_ID} ${env.ES_TOTP_SECRET}`)
+      if (operation === 'scan_code') child.stdout.write(scanOutput)
       child.stdout.end(); child.stderr.end(); child.emit('close', 0)
     })
     return child
@@ -62,20 +69,32 @@ test('batch signing scans each input, reports the number submitted and fails bef
   assert.deepEqual(calls, [])
   fs.rmSync(input, { recursive: true }); fs.mkdirSync(input)
   for (const name of ['one.dll', 'two.exe']) fs.writeFileSync(path.join(input, name), 'fixture')
-  failScan = true
+  scanOutput = `Error: ${env.ES_PASSWORD} ${env.ES_USERNAME} ${env.CREDENTIAL_ID} ${env.ES_TOTP_SECRET}`
   await assert.rejects(submitBatch(input, output), error => {
     assert.match(error.message, /Error:/)
     assert.doesNotMatch(error.message, /fixture|credential|test-totp/)
     return true
   })
   assert.deepEqual(calls.splice(0), ['scan_code'])
-  failScan = false
+  const blocked = 'code object is a malware. This code object cannot be signed using eSigner'
+  for (const verdict of [blocked, '', 'unrecognized', `${blocked}\n${clean}`]) {
+    scanOutput = verdict
+    await assert.rejects(submitBatch(input, output), /clean malware scan verdict/)
+    assert.deepEqual(calls.splice(0), ['scan_code'])
+    assert.ok(!fs.readdirSync(root).some(file => file.startsWith('.esigner-input-')))
+  }
+  scanOutput = clean
   omitOutput = true
   await assert.rejects(submitBatch(input, output), /Incomplete eSigner batch output/)
   assert.deepEqual(calls.splice(0), ['scan_code', 'scan_code', 'batch_sign'])
   omitOutput = false
   assert.equal(await submitBatch(input, output), 2)
   assert.deepEqual(calls.splice(0), ['scan_code', 'scan_code', 'batch_sign'])
+  for (const name of fs.readdirSync(input)) {
+    assert.equal(fs.readFileSync(path.join(input, name), 'utf8'), 'fixture')
+    assert.deepEqual(fs.readFileSync(path.join(output, name)), Buffer.from('fixture\0'))
+  }
+  assert.ok(!fs.readdirSync(root).some(file => file.startsWith('.esigner-input-')))
   const audit = fs.readFileSync(env.ESIGNER_AUDIT_LOG, 'utf8').trim().split('\n').map(JSON.parse)
   assert.deepEqual(audit.map(row => [row.status, row.count]), [['requested', 2], ['requested', 2], ['received', 2]])
   await assert.rejects(submitBatch(input, output), /must be empty/)
