@@ -31,7 +31,7 @@ jobs:
       - name: Checkout exact builder candidate
         uses: actions/checkout@v4
         with:
-          ref: 9e77ffe34517c50e75ccfe20e32c00ca5582c5f5
+          ref: 1fd9895954d6d6edbdde050c3ef67dd683917fa7
           persist-credentials: false
 
       - name: Checkout test utilities
@@ -184,6 +184,14 @@ jobs:
           pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:dir --
           --unsigned --build-version "${QINGCLAW_VERSION}"
 
+      - name: Initialize the pinned SSL.com CodeSignTool without signing
+        uses: sslcom/esigner-codesign@b7f8ff36fc0de8690fbbab8e5b4421d29802f747
+        with:
+          command: --version
+          environment_name: PROD
+          signing_method: v1
+          clean_logs: true
+
       - name: Sign Windows primary files
         shell: pwsh
         run: node qa-tools/qa/signing-smoke/submit-stage.mjs primary
@@ -320,6 +328,16 @@ jobs:
             $blocked=$true
           }
           if (!$blocked) { throw 'The unsigned frame passed the final release gate' }
+      - name: Preserve the public test identity and signing plans
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-qa-signing-plans
+          path: |
+            ${{ runner.temp }}/qingclaw-sign-*/plan.json
+            ${{ runner.temp }}/qa-nsis-hook.jsonl
+            ${{ runner.temp }}/qa-timestamp/signer.pem
+          retention-days: 14
   cache-and-batch:
     runs-on: windows-2022
     timeout-minutes: 30
@@ -331,7 +349,7 @@ jobs:
       - name: Checkout exact builder candidate
         uses: actions/checkout@v4
         with:
-          ref: 9e77ffe34517c50e75ccfe20e32c00ca5582c5f5
+          ref: 1fd9895954d6d6edbdde050c3ef67dd683917fa7
           persist-credentials: false
 
       - name: Checkout test utilities
