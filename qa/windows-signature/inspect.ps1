@@ -81,6 +81,15 @@ $asarRoot=Join-Path $work 'archives'
 node qa/windows-signature/read-archives.cjs $app $asarRoot (Join-Path $result 'archive-members.json')
 if($LASTEXITCODE -ne 0){throw 'Asar inventory failed'}
 if(Test-Path $asarRoot){ Scan 'packed-asar' $asarRoot }
+foreach ($archive in @(Get-ChildItem $app -Recurse -File | Where-Object Extension -in '.zip','.whl','.nupkg','.7z')) {
+    $relative = [IO.Path]::GetRelativePath($app,$archive.FullName)
+    $container = New-Item -ItemType Directory -Path (Join-Path $work ("container-"+[guid]::NewGuid().ToString()))
+    & $seven l -slt $archive.FullName >> (Join-Path $result 'nested-archive-list.txt')
+    if($LASTEXITCODE -ne 0){throw "Archive list failed: $relative"}
+    & $seven x -y "-o$container" $archive.FullName '-ir!*.dll' '-ir!*.node' '-ir!*.exe'
+    if($LASTEXITCODE -ne 0){throw "Archive extraction failed: $relative"}
+    Scan "nested:$relative" $container.FullName
+}
 $rows | ConvertTo-Json -Depth 4 > (Join-Path $result 'signatures.json')
 $report = [ordered]@{
     version=$Version
