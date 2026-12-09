@@ -5,12 +5,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const [installer] = process.argv.slice(2)
-const { QINGCLAW_DSH_ROOT, QINGCLAW_CHANNEL, QINGCLAW_WIN_UPDATE_URL } = process.env
-if (!installer || !QINGCLAW_DSH_ROOT || !QINGCLAW_WIN_UPDATE_URL || !['nightly', 'stable'].includes(QINGCLAW_CHANNEL)) {
-  throw new Error('Installer path, QINGCLAW_DSH_ROOT, QINGCLAW_WIN_UPDATE_URL and QINGCLAW_CHANNEL are required')
+const { QINGCLAW_DSH_ROOT, QINGCLAW_CHANNEL, QINGCLAW_WIN_UPDATE_URL, QINGCLAW_SIGNING_CERT_FILE } = process.env
+if (!installer || !QINGCLAW_DSH_ROOT || !QINGCLAW_WIN_UPDATE_URL || !QINGCLAW_SIGNING_CERT_FILE || !['nightly', 'stable'].includes(QINGCLAW_CHANNEL)) {
+  throw new Error('Installer path, QINGCLAW_DSH_ROOT, QINGCLAW_WIN_UPDATE_URL, QINGCLAW_CHANNEL and QINGCLAW_SIGNING_CERT_FILE are required')
 }
+const { resolveWindowsUpdatePublisher } = await import(pathToFileURL(join(QINGCLAW_DSH_ROOT, 'apps/desktop/scripts/windows-sign.mjs')))
 const desktopRequire = createRequire(resolve(QINGCLAW_DSH_ROOT, 'apps/desktop/package.json'))
 const { readAsarJson } = desktopRequire('app-builder-lib/out/asar/asar.js')
 const yaml = desktopRequire('js-yaml')
@@ -27,6 +29,7 @@ try {
   assert.equal(manifest.dshDesktopUpdateChannel, QINGCLAW_CHANNEL, 'app.asar/package.json dshDesktopUpdateChannel')
   assert.equal(feed.channel, QINGCLAW_CHANNEL, 'app-update.yml channel')
   assert.equal(feed.url, QINGCLAW_WIN_UPDATE_URL, 'app-update.yml url')
+  assert.deepEqual(feed.publisherName, [resolveWindowsUpdatePublisher(QINGCLAW_SIGNING_CERT_FILE)], 'app-update.yml publisherName')
   console.log(`Verified Windows installer update channel ${QINGCLAW_CHANNEL} at ${feed.url}`)
 } finally {
   await rm(directory, { recursive: true, force: true })
