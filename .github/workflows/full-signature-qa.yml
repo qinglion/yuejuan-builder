@@ -374,6 +374,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24.9.0'
+      - name: Install the pinned inspection dependencies
+        shell: pwsh
+        working-directory: qingclaw-dsh
+        env:
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD: copy
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.28.5 --activate
+          pnpm install --frozen-lockfile
       - name: Test the production batch planner, checkpoint, duplicate coalescing and cache-only replay
         shell: pwsh
         run: ./qa-tools/qa/signing-smoke/check-signing-cache.ps1 -DesktopPath (Resolve-Path qingclaw-dsh/apps/desktop).Path
