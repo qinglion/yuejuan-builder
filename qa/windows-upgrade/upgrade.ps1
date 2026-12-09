@@ -64,11 +64,14 @@ try {
         $link = Find-One (Get-ChildItem $folder -Filter '青狮龙虾.lnk' -Recurse) 'start menu shortcut'
         $shell = New-Object -ComObject WScript.Shell
         $shortcut = $shell.CreateShortcut($link.FullName)
-        $missingPath = Join-Path $prior.InstallLocation 'removed-version/青狮龙虾.exe'
-        if (Test-Path -LiteralPath $missingPath) { throw 'Fixture target must be absent' }
+        # WSH validates the path when assigning a shortcut. Delete this inert file after saving it.
+        $missingPath = Join-Path $env:RUNNER_TEMP 'retired-qingclaw-shortcut-test.txt'
+        New-Item -ItemType File -Path $missingPath -ErrorAction Stop | Out-Null
         $shortcut.TargetPath = $missingPath
         $shortcut.Save()
+        Remove-Item -LiteralPath $missingPath
         $evidence.missingTarget = $shell.CreateShortcut($link.FullName).TargetPath
+        if ((Test-Path -LiteralPath $missingPath) -or ($evidence.missingTarget -ne $missingPath)) { throw 'Missing-target fixture unavailable' }
     }
     if ($Scenario -eq 'updater') {
         $dir = Split-Path $new -Parent

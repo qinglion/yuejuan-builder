@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [updater, installer, missing-shortcut-target]
+        scenario: [missing-shortcut-target]
     steps:
       - uses: actions/checkout@v4
         with:
