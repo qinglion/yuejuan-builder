@@ -36,7 +36,8 @@ ess_cert_id_alg=sha256
 class Timestamp(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         req = self.rfile.read(int(self.headers["Content-Length"]))
-        res = subprocess.run([openssl, "ts", "-reply", "-config", "ts.cnf"], input=req, stdout=subprocess.PIPE, check=True).stdout
+        pathlib.Path("current.tsq").write_bytes(req)
+        res = subprocess.run([openssl, "ts", "-reply", "-config", "ts.cnf", "-queryfile", "current.tsq"], stdout=subprocess.PIPE, check=True).stdout
         self.send_response(200)
         self.send_header("Content-Type", "application/timestamp-reply")
         self.send_header("Content-Length", str(len(res)))
