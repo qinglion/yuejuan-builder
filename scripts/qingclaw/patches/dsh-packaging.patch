@@ -16,7 +16,7 @@ diff --git a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs b/ap
 index 24aaa0ea2c..5c41f0b712 100644
 --- a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
 +++ b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
-@@ -5,6 +5,9 @@ import { valid } from 'semver'
+@@ -5,4 +5,7 @@ import { valid } from 'semver'
  /** Environment variable that selects the Desktop update deployment. */
  export const DESKTOP_AUTO_UPDATE_ENV = 'DSH_DESKTOP_AUTO_UPDATE_ENV'
  
@@ -24,8 +24,6 @@ index 24aaa0ea2c..5c41f0b712 100644
 +export const DESKTOP_UPDATE_ROOT = 'qingclaw-desktop'
 +
  /**
-  * Resolve the channel embedded in the installer; omitted local settings retain nightly.
-  * @param {NodeJS.ProcessEnv} env Packaging or upload settings.
 @@ -25,8 +28,8 @@ const UPDATE_ENVIRONMENTS = {
      secretKeyEnvName: 'DOWNLOAD_TEST_COS_SECRET_KEY',
    },
