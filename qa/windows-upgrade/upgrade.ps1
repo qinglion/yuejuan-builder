@@ -63,14 +63,20 @@ try {
         $folder = [Environment]::GetFolderPath('Programs')
         $link = Find-One (Get-ChildItem $folder -Filter '青狮龙虾.lnk' -Recurse) 'start menu shortcut'
         $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut($link.FullName)
+        # On an en-US runner WSH cannot save a shortcut with a Chinese filename.
+        # Edit a copy at an ASCII path, then copy its contents to the existing Start menu entry.
+        $editPath = Join-Path $env:RUNNER_TEMP 'qingclaw-menu-fixture.lnk'
+        Copy-Item -LiteralPath $link.FullName -Destination $editPath
+        $shortcut = $shell.CreateShortcut($editPath)
         # WSH validates the path when assigning a shortcut. Delete this inert file after saving it.
         $missingPath = Join-Path $env:RUNNER_TEMP 'retired-qingclaw-shortcut-test.txt'
         New-Item -ItemType File -Path $missingPath -ErrorAction Stop | Out-Null
         $shortcut.TargetPath = $missingPath
         $shortcut.Save()
+        Copy-Item -LiteralPath $editPath -Destination $link.FullName -Force
+        if ((Get-FileHash -LiteralPath $editPath).Hash -ne (Get-FileHash -LiteralPath $link.FullName).Hash) { throw 'Installed shortcut differs from the fixture' }
         Remove-Item -LiteralPath $missingPath
-        $evidence.missingTarget = $shell.CreateShortcut($link.FullName).TargetPath
+        $evidence.missingTarget = $shell.CreateShortcut($editPath).TargetPath
         if ((Test-Path -LiteralPath $missingPath) -or ($evidence.missingTarget -ne $missingPath)) { throw 'Missing-target fixture unavailable' }
     }
     if ($Scenario -eq 'updater') {
