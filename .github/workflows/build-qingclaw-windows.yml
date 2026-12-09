@@ -373,6 +373,7 @@ jobs:
             --publish never
 
       - name: Verify signed installer
+        id: verify_installer
         shell: pwsh
         run: |
           $installers = @(Get-ChildItem -Path $env:QINGCLAW_WIN_OUTPUT -Filter '*.exe' -File)
@@ -413,9 +414,9 @@ jobs:
           VSCODE_ARCH: x64
         run: bash "${GITHUB_WORKSPACE}/scripts/qingclaw/upload-desktop-windows.sh"
 
-      # Diagnostics only: the installer and feed already reached OSS above.
+      # Keep a verified installer available even if publication itself failed.
       - name: Retain Windows artifacts
-        if: ${{ always() }}
+        if: ${{ !cancelled() && steps.verify_installer.outcome == 'success' }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
