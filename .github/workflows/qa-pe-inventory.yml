@@ -1,0 +1,48 @@
+name: Inspect original Windows release PE signatures
+on:
+  push:
+    branches: [verify/installer-pe-inventory-dec10]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve original alpha.4.1 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-0.2.3-alpha.4.1
+          run-id: '48302037041'
+          github-token: ${{ github.token }}
+          path: original
+      - name: Unpack real installer and application payload
+        shell: pwsh
+        run: |
+          $exe=Get-ChildItem original -Recurse -File -Filter '*.exe' | Select-Object -First 1
+          Get-FileHash $exe.FullName | Format-List
+          & 7z x -y '-oC:\qa\outer' -- $exe.FullName | Select-Object -Last 8
+          if ($LASTEXITCODE) { throw 'Could not unpack NSIS' }
+          $app=@(Get-ChildItem C:\qa\outer -Recurse -File -Filter 'app-64.7z')
+          if ($app.Count -ne 1) { throw "Expected app-64.7z" }
+          & 7z x -y '-oC:\qa\app' -- $app[0].FullName | Select-Object -Last 8
+          if ($LASTEXITCODE) { throw 'Could not unpack application' }
+          $uninstaller=@(Get-ChildItem C:\qa\outer -File -Filter 'Uninstall *.exe')
+          if ($uninstaller.Count -ne 1) { throw 'Missing uninstaller' }
+          & 7z x -y '-oC:\qa\inner' -- $uninstaller[0].FullName | Select-Object -Last 8
+          if ($LASTEXITCODE) { throw 'Could not unpack uninstaller' }
+          python qa/signing-smoke/pe-inventory.py
+          if ($LASTEXITCODE) { throw 'PE inventory failed' }
+      - name: Verify original Authenticode signatures and sum distinct files
+        shell: pwsh
+        run: ./qa/signing-smoke/classify-pe.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alpha4-1-windows-pe-inventory
+          path: |
+            pe-inventory.json
+            pe-summary.json
