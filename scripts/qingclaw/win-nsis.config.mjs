@@ -5,7 +5,8 @@
  * wrapper keeps that configuration and replaces only the signer and update
  * target so yuejuan-builder can use SSL.com eSigner.
  */
-import { resolve } from 'node:path'
+import { readFile, writeFile } from 'node:fs/promises'
+import { basename, dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const dshRoot = process.env.QINGCLAW_DSH_ROOT
@@ -21,9 +22,10 @@ for (const [name, value] of Object.entries({ QINGCLAW_DSH_ROOT: dshRoot, QINGCLA
   if (value === undefined || value.trim() === '') throw new Error(`${name} is required`)
 }
 
-const [{ createElectronBuilderConfig }, { loadDesktopPackageEnvironment }, { default: eSigner }] = await Promise.all([
+const [{ createElectronBuilderConfig }, { loadDesktopPackageEnvironment }, windowsSigning, { default: eSigner }] = await Promise.all([
   import(pathToFileURL(resolve(dshRoot, 'apps/desktop/scripts/electron-builder-config.mjs')).href),
   import(pathToFileURL(resolve(dshRoot, 'apps/desktop/scripts/desktop-package-environment.mjs')).href),
+  import(pathToFileURL(resolve(dshRoot, 'apps/desktop/scripts/windows-sign.mjs')).href),
   import(pathToFileURL(signHook).href),
 ])
 
@@ -33,6 +35,32 @@ export default async function qingclawWindowsConfig() {
   baseEnv.DSH_DESKTOP_TARGET_PLATFORM = 'win32'
   baseEnv.DSH_DESKTOP_TARGET_ARCH = 'x64'
   const config = createElectronBuilderConfig(baseEnv, 'win32', 'x64')
+  let sevenZipCopy
+  async function sign(configuration) {
+    const { path, hash, isNest } = configuration
+    if (hash !== 'sha256' || isNest) throw new Error('NSIS requires a single SHA-256 signature')
+    if (basename(path) === '7za.exe' && basename(dirname(path)) === '.nsis-directory-installer') {
+      // Upstream stages the same small tool for both the bootstrap and final script.
+      const source = await readFile(path)
+      if (sevenZipCopy?.source.equals(source)) {
+        await writeFile(path, sevenZipCopy.signed)
+        return
+      }
+      await eSigner(configuration)
+      sevenZipCopy = { source, signed: await readFile(path) }
+      return
+    }
+    // The generated uninstaller can inherit an out-of-bounds certificate directory from the bootstrap.
+    if (path.endsWith('.__uninstaller.exe')) await windowsSigning.repairDanglingAuthenticodeDirectory(path)
+    await eSigner(configuration)
+  }
+  // electron-builder runs an intermediate NSIS exe to create the uninstaller.
+  // Only our signing hook needs the SSL.com credential fields in its environment.
+  const bootstrapEnvironment = { ...process.env }
+  for (const name of ['ES_USERNAME', 'ES_PASSWORD', 'ES_TOTP_SECRET', 'CREDENTIAL_ID']) {
+    delete bootstrapEnvironment[name]
+  }
+  windowsSigning.installWindowsNsisBootstrapSigner({ sign, environment: bootstrapEnvironment })
 
   config.directories = { ...config.directories, output }
   // The DSH checkout keeps the product version (0.2.2-rc.3); the test build
@@ -44,7 +72,11 @@ export default async function qingclawWindowsConfig() {
   config.win = {
     ...config.win,
     forceCodeSigning: true,
-    signtoolOptions: { sign: eSigner, signingHashAlgorithms: ['sha256'] },
+    signtoolOptions: {
+      sign,
+      publisherName: windowsSigning.resolveWindowsUpdatePublisher(process.env.QINGCLAW_SIGNING_CERT_FILE),
+      signingHashAlgorithms: ['sha256'],
+    },
   }
   delete config.win.sign
   return config

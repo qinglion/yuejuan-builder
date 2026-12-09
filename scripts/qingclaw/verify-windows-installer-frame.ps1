@@ -3,6 +3,7 @@
 param(
   [Parameter(Mandatory)][string]$Installer,
   [Parameter(Mandatory)][string]$FrameLibrary,
+  [Parameter(Mandatory)][string]$RuntimeDirectory,
   [Parameter(Mandatory)][string]$ExpectedPublisher
 )
 
@@ -55,16 +56,23 @@ $installerPath = (Resolve-Path -LiteralPath $Installer).ProviderPath
 $framePath = (Resolve-Path -LiteralPath $FrameLibrary).ProviderPath
 $referenceSigner = Get-VerifiedSigner $framePath
 $expectedCertificate = [Convert]::ToBase64String($referenceSigner.RawData)
+$updateCert = [Security.Cryptography.X509Certificates.X509Certificate]::CreateFromCertFile($env:QINGCLAW_SIGNING_CERT_FILE)
+if ([Convert]::ToBase64String($updateCert.GetRawCertData()) -cne $expectedCertificate) {
+  throw 'The configured updater certificate differs from the certificate that signed the frame library.'
+}
 $expectedHash = (Get-FileHash -LiteralPath $framePath -Algorithm SHA256).Hash
 Assert-MatchingSigner $installerPath
 
 $sevenZip = (Get-Command 7z.exe -CommandType Application).Source
 $frameMember = '$PLUGINSDIR\window-frame.dll'
-$scratch = Join-Path ([IO.Path]::GetTempPath()) ("qingclaw-nsis-" + [guid]::NewGuid().ToString('N'))
+$tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$scratch = Join-Path $tempRoot ("qc-" + [guid]::NewGuid().ToString('N').Substring(0,12))
 $null = New-Item -ItemType Directory -Path $scratch
 try {
   $outer = Join-Path $scratch 'installer'
-  Expand-InstallerMembers $installerPath $outer @($frameMember, 'Uninstall *.exe')
+  # Pre-compressed media, when present, are stored as separate NSIS members.
+  Expand-InstallerMembers $installerPath $outer @($frameMember, 'Uninstall *.exe', '$PLUGINSDIR\dsh-7za.exe',
+    '$PLUGINSDIR\app-64.7z', 'resources', '$INSTDIR\resources')
   Assert-EmbeddedFrame $outer 'installer'
 
   $uninstallers = @(Get-ChildItem -LiteralPath $outer -Filter 'Uninstall *.exe' -File)
@@ -76,6 +84,20 @@ try {
   $inner = Join-Path $scratch 'uninstaller'
   Expand-InstallerMembers $uninstaller $inner @($frameMember)
   Assert-EmbeddedFrame $inner 'uninstaller'
+  $plugins = Join-Path $outer '$PLUGINSDIR'
+  foreach ($member in @('dsh-7za', 'app-64')) {
+    if (@(Get-ChildItem -LiteralPath $plugins -Filter "$member*" -File).Count -ne 1) {
+      throw "Expected exactly one embedded $member in the installer."
+    }
+  }
+  Assert-MatchingSigner (Join-Path $plugins 'dsh-7za.exe')
+  $archive = Join-Path $plugins 'app-64.7z'
+  $payload = Join-Path $scratch 'app'
+  Expand-InstallerMembers $archive $payload @()
+  Remove-Item -LiteralPath $archive
+  Assert-MatchingSigner (Join-Path $payload 'resources/elevate.exe')
+  node (Join-Path $PSScriptRoot 'verify-windows-payload.mjs') $RuntimeDirectory $payload $outer
+  if ($LASTEXITCODE -ne 0) { throw 'The final Windows application payload failed verification.' }
   Write-Host "Verified installer and uninstaller publisher: $($referenceSigner.Subject)"
 } finally {
   Remove-Item -LiteralPath $scratch -Recurse -Force
