@@ -140,7 +140,12 @@ jobs:
       - name: Apply QingClaw packaging patch
         working-directory: qingclaw-dsh
         shell: bash
-        run: git apply "${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-packaging.patch"
+        run: |
+          git apply "${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-packaging.patch"
+          # Older releases do not ship window restoration.
+          if [[ -f packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift ]]; then
+            git apply "${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-macos-window-cleanup.patch"
+          fi
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4

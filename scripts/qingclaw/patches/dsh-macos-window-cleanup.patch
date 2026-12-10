@@ -1,0 +1,8 @@
+diff --git a/packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift b/packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift
+--- a/packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift
++++ b/packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift
+@@ -369,3 +369,3 @@
+-    private func withCleanup<T>(on worker: isolated AXWorker, _ body: () async throws -> T) async throws -> T {
++    private func withCleanup<T: Sendable>(on worker: isolated AXWorker, _ body: () async throws -> T) async throws -> T {
+         do {
+             return try await body()
