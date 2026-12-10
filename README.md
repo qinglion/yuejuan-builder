@@ -127,7 +127,7 @@ Authenticode 签名。不下载、不复用官方 DeepSeek 的 helper 产物或 
 macOS runner 镜像默认的 Xcode 16.4（Swift 6.1/6.2）会对 helper 的 actor 隔离
 同步闭包报 region-isolation 误报。补丁把 AXWorker 该处闭包捕获改为
 `WindowGeometry.resolve` 的普通同步参数重载（187 个 Swift 测试通过），Swift
-6.1–6.4 均可编译。提供窗口恢复功能的版本还需为 `withCleanup` 的返回值声明 `Sendable`，以便 Xcode 16.4 编译该助手。runner 镜像的 cctools lipo 要求输入文件在前，补丁把 helper
+6.1–6.4 均可编译。窗口恢复在同一个 AXWorker 上执行，发生错误时清理焦点并传回错误；这一写法也支持 Xcode 16.4 的隔离检查。runner 镜像的 cctools lipo 要求输入文件在前，补丁把 helper
 verify 的 lipo 调用改为输入优先顺序（与 `scripts/ssh-helper/native.ts` 一致，
 新旧工具链通用）。
 
