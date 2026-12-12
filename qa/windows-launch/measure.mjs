@@ -1,3 +1,4 @@
+import { sample, profile } from './probe.mjs'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -78,7 +79,7 @@ async function evaluate(page, expression) {
   } catch { return null } finally { ws.close() }
 }
 
-async function launch(tag, dir) {
+async function launch(tag, dir, rate=1, wait=0) {
   const journal = join(dir,'journals')
   const data = join(dir,'user-data')
   const home = join(dir,'dsh-home')
@@ -91,7 +92,7 @@ async function launch(tag, dir) {
   const child = spawn(env.QC_EXE,['--user-data-dir='+data,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port],{env,stdio:'ignore'})
   const at = {}
   const mark = name => { at[name] ??= Date.now() }
-  let result, previous = '', clean = false
+  let result, finish, previous = '', clean = false
   try {
     while (Date.now()-t < 80000 && child.exitCode === null) {
       const pages = await fetch(origin+'/json/list',{signal:AbortSignal.timeout(650)}).then(r=>r.json()).catch(()=>[])
@@ -99,7 +100,7 @@ async function launch(tag, dir) {
       const welcome = pages.find(p=>p.url.includes('welcome.html'))
       if (welcome) {
         mark('welcome')
-        if (!at.skip && await evaluate(welcome, '!!(window.dshWelcome?.skip && document.readyState === "complete")')) {
+        if (!at.skip && Date.now()-at.welcome >= wait && await evaluate(welcome, '!!(window.dshWelcome?.skip && document.readyState === "complete")')) {
           mark('skip')
           await evaluate(welcome,'void window.dshWelcome.skip()')
         }
@@ -107,12 +108,13 @@ async function launch(tag, dir) {
       const main = pages.find(p=>p.url.startsWith('dsh-app://app/'))
       if (main) {
         mark('document')
+        finish ??= await profile(main,t,rate)
         const read = await evaluate(main, '('+observe+')()')
         if (read) {
           result = read
           const status = Object.keys(read.points).join(' ')
           if (status !== previous) { console.log(tag,Date.now()-t,status); previous=status }
-          if (read.done) break
+          if (read.done && (!at.welcome || at.skip)) break
         }
       }
       await delay(75)
@@ -123,11 +125,13 @@ async function launch(tag, dir) {
         if (row.pid === child.pid && row.event !== 'state') at[row.event]=Date.parse(row.time)
       }
     }
+    if (finish) await finish()
+    sample(t)
     const isolated = readdirSync(home).length > 0
     const out = {tag,scenario,fresh,isolated,at,...result}
     console.log('TIMINGS',JSON.stringify(out,(_,v)=>typeof v === 'number' && v>1e12 ? v-t : v))
     if (!isolated) throw Error('Isolation check failed')
-    if (!result?.points?.clear) throw Error('Application not ready')
+    if (!result?.points?.clear || (at.welcome && !at.skip)) throw Error('Application not ready')
     await delay(1300)
     const browser = await fetch(origin+'/json/version').then(r=>r.json()).catch(()=>null)
     if (browser?.webSocketDebuggerUrl) {
@@ -148,5 +152,11 @@ async function launch(tag, dir) {
 
 await launch('first',first)
 await launch('same-profile',first)
-await launch('new-profile',root())
-await launch('same-again',first)
+if (scenario==='welcome') {
+  await launch('welcome-dwell',root(),1,12000)
+  await launch('welcome-dwell-warm',first,1,12000)
+} else {
+  await launch('slow4',root(),4)
+  await launch('slow8',root(),8)
+  await launch('control',root())
+}

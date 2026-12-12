@@ -9,8 +9,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [welcome, workspace]
-    runs-on: windows-2022
+        include:
+          - {os: windows-2022, scenario: welcome}
+          - {os: windows-2025, scenario: workspace}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 17
     steps:
       - uses: actions/checkout@v4
