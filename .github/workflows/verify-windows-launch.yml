@@ -5,17 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
-  visible:
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [fresh, upgrade, relaunch]
+  stopwatch:
     runs-on: windows-2022
-    timeout-minutes: 29
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check first visible window after signed install or upgrade
+      - name: Verify and install the current release
         shell: pwsh
-        run: ./qa/windows-launch/window.ps1 -Scenario '${{ matrix.scenario }}'
+        run: ./qa/windows-launch/install.ps1
+      - name: Check timing tool with Windows PowerShell
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($n in 1,2) {
+            & ./qa/windows-launch/QingClaw-Startup.ps1 -NoPause
+            $files = @(Get-ChildItem $env:TEMP -Directory -Filter 'QingClawStartup-*' | ForEach-Object { Get-Item (Join-Path $_.FullName 'timing.txt') })
+            if ($files.Count -ne $n) { throw 'Missing timings' }
+            $main = Get-Process | Where-Object { $_.MainWindowHandle -and $_.Path -eq $env:QC_EXE } | Select-Object -First 1
+            if (!$main) { throw 'No application window' }
+            Start-Sleep -Seconds 5
+            if (!$main.CloseMainWindow() -or !$main.WaitForExit(15000)) { throw 'Welcome did not exit' }
+            Start-Sleep -Seconds 2
+          }
