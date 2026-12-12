@@ -23,9 +23,10 @@ jobs:
             & ./qa/windows-launch/QingClaw-Startup.ps1 -NoPause
             $files = @(Get-ChildItem $env:TEMP -Directory -Filter 'QingClawStartup-*' | ForEach-Object { Get-Item (Join-Path $_.FullName 'timing.txt') })
             if ($files.Count -ne $n) { throw 'Missing timings' }
-            $main = Get-Process | Where-Object { $_.MainWindowHandle -and $_.Path -eq $env:QC_EXE } | Select-Object -First 1
+            $main = Get-Process | Where-Object { $_.Path -eq $env:QC_EXE -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
             if (!$main) { throw 'No application window' }
             Start-Sleep -Seconds 5
+            $main.Refresh()
             if (!$main.CloseMainWindow() -or !$main.WaitForExit(15000)) { throw 'Welcome did not exit' }
             Start-Sleep -Seconds 2
           }
