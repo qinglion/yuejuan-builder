@@ -1,0 +1,27 @@
+name: Windows launch timings
+on:
+  push:
+    branches: [verify/windows-launch-20261212]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [welcome, workspace]
+    runs-on: windows-2022
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install verified public build
+        shell: pwsh
+        run: ./qa/windows-launch/install.ps1
+      - name: Measure separate launches
+        shell: pwsh
+        run: node qa/windows-launch/measure.mjs ${{ matrix.scenario }}
