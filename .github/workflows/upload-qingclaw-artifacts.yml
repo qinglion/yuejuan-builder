@@ -11,6 +11,10 @@ on:
         description: 'Run ID holding the signed mac-arm64 and mac-x64 artifacts'
         required: true
         type: string
+      windows_run_id:
+        description: 'Optional verified Windows x64 run ID for the same stable release'
+        required: false
+        type: string
       quality:
         description: 'Distribution quality root'
         required: true
@@ -41,7 +45,7 @@ permissions:
 
 jobs:
   upload:
-    name: Upload retained macOS artifacts
+    name: Upload retained QingClaw artifacts
     runs-on: ubuntu-latest
     concurrency:
       group: qingclaw-artifact-upload-${{ inputs.quality }}-${{ inputs.channel }}
@@ -60,12 +64,30 @@ jobs:
       - name: Reject unsafe request
         shell: bash
         run: |
-          if [[ ! "${BUILD_RUN_ID}" =~ ^[0-9]+$ ]]; then
-            echo 'run_id must be numeric' >&2
+          if [[ ! "$BUILD_RUN_ID" =~ ^[0-9]+$ || ! "$QINGCLAW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo 'Invalid build ID or version' >&2
             exit 1
+          fi
+          if [[ -n "$WINDOWS_RUN_ID" ]]; then
+            if [[ ! "$WINDOWS_RUN_ID" =~ ^[0-9]+$ || "$QINGCLAW_QUALITY/$QINGCLAW_CHANNEL" != stable/stable ]]; then
+              echo 'Joint publication requires a numeric Windows run ID and stable quality/channel' >&2
+              exit 1
+            fi
+            for platform in macos windows; do
+              id="$BUILD_RUN_ID"
+              if [[ "$platform" == windows ]]; then id="$WINDOWS_RUN_ID"; fi
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" |
+                jq -e --arg source "$GITHUB_REPOSITORY" --arg platform "$platform" --arg version "$QINGCLAW_VERSION" '
+                  .head_repository.full_name == $source and .head_branch == "main" and
+                  .event == "workflow_dispatch" and .conclusion == "success" and
+                  .path == (".github/workflows/build-qingclaw-" + $platform + ".yml") and
+                  .display_title == ("qingclaw-" + $platform + " (" + $version + ", production, stable)")'
+            done
           fi
         env:
           BUILD_RUN_ID: ${{ inputs.run_id }}
+          WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
+          GH_TOKEN: ${{ github.token }}
 
       - name: Checkout builder
         uses: actions/checkout@v4
@@ -86,6 +108,20 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.run_id }}
 
+      - name: Download verified Windows artifact
+        if: ${{ inputs.windows_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-${{ inputs.version }}
+          path: ${{ github.workspace }}/artifacts/win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.windows_run_id }}
+
+      - name: Check all three retained updates before publishing any feed
+        if: ${{ inputs.windows_run_id != '' }}
+        shell: bash
+        run: bash scripts/qingclaw/verify-retained-updates.sh artifacts
+
       - name: Upload arm64
         if: ${{ inputs.publish }}
         env:
@@ -101,3 +137,10 @@ jobs:
           QINGCLAW_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts/x64
           VSCODE_ARCH: x64
         run: bash "${GITHUB_WORKSPACE}/scripts/qingclaw/upload-desktop.sh"
+
+      - name: Upload Windows x64
+        if: ${{ inputs.publish && inputs.windows_run_id != '' }}
+        env:
+          QINGCLAW_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts/win-x64
+          VSCODE_ARCH: x64
+        run: bash "${GITHUB_WORKSPACE}/scripts/qingclaw/upload-desktop-windows.sh"
