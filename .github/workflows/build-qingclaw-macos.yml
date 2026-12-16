@@ -218,6 +218,12 @@ jobs:
             echo '::warning::This source ships Computer Use but predates helper packaging; Computer Use cannot prepare its helper in this package.'
             exit 0
           fi
+          # RC2's isolated async closures require a newer Swift compiler than
+          # Xcode 16.4 on the macOS 15 runners. Scope the SDK to this step.
+          if [[ -d packages/computer-use/cua-macos ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+            xcrun swift --version
+          fi
           mkdir -p dist
           pnpm exec tsx scripts/cua-helper/package.ts --out dist/cua-helper
           mkdir dist/cua-helper/extracted
