@@ -7,7 +7,13 @@ uploader='scripts/qingclaw/upload-desktop.sh'
 patch_file='scripts/qingclaw/patches/dsh-packaging.patch'
 
 grep -Fq 'repository: qinglion/qingclaw-dsh' "${workflow}"
-grep -Fq "node-version: '24.9.0'" "${workflow}"
+for platform in macos windows; do
+  build=".github/workflows/build-qingclaw-${platform}.yml"
+  grep -Fq "node-version: '24.22.3'" "$build"
+  grep -Fq "scripts/qingclaw/apply-packaging-patches.sh\" $platform" "$build"
+done
+grep -Fq 'packages/computer-use/cua-macos' "$workflow"
+grep -Fq 'packages/computer-use/cua-windows' '.github/workflows/build-qingclaw-windows.yml'
 grep -Fq 'pnpm@11.28.5' "${workflow}"
 grep -Fq 'package:desktop:mac:' "${workflow}"
 grep -Fq 'scripts/qingclaw/upload-desktop.sh' "${workflow}"
@@ -137,7 +143,14 @@ ARGV.each do |path|
   config = YAML.load_file(path)
   # Psych reads an unquoted GitHub Actions "on" key as YAML 1.1 true.
   events = config['on'] || config.fetch(true)
+  abort "#{path}: builds must be explicitly dispatched" unless events.keys == ['workflow_dispatch']
   inputs = events.fetch('workflow_dispatch').fetch('inputs')
+  abort "#{path}: publish must be a boolean input" unless inputs.fetch('publish').fetch('type') == 'boolean'
+  steps = config.fetch('jobs').fetch('package').fetch('steps')
+  uploads = steps.select { |step| step['run'].to_s.include?('scripts/qingclaw/upload-desktop') }
+  unless uploads.length == 1 && uploads.first['if'] == '${{ inputs.publish }}'
+    abort "#{path}: OSS upload must be guarded by the publish input"
+  end
   { 'deployment' => 'production', 'channel' => 'stable', 'dsh_ref' => 'release' }.each do |name, expected|
     actual = inputs.fetch(name).fetch('default')
     abort "#{path}: expected #{name} to default to #{expected}, got #{actual.inspect}" unless actual == expected
@@ -145,8 +158,8 @@ ARGV.each do |path|
 end
 RUBY
 grep -Fq 'dotnet publish' "${windows_workflow}"
-grep -Fq 'native/bin/win-x64' "${windows_workflow}"
-win_helper_line="$(grep -n 'native/bin/win-x64' "${windows_workflow}" | head -1 | cut -d: -f1)"
+grep -Fq '$destination = "$native/bin/win-x64"' "${windows_workflow}"
+win_helper_line="$(grep -n '$destination = "$native/bin/win-x64"' "${windows_workflow}" | head -1 | cut -d: -f1)"
 win_package_line="$(grep -n 'package:win:x64:dir' "${windows_workflow}" | head -1 | cut -d: -f1)"
 if [[ "${win_helper_line}" -ge "${win_package_line}" ]]; then
   echo 'the Windows helper must be staged before the unsigned win-unpacked build' >&2

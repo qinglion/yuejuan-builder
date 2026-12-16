@@ -64,6 +64,8 @@ bash release.sh
 
 macOS 和 Windows 分别通过 `.github/workflows/build-qingclaw-macos.yml` 和 `.github/workflows/build-qingclaw-windows.yml` 手动打包。两个入口都默认从 `qinglion/qingclaw-dsh` 的 `release` 分支构建，环境为 `production`，更新通道为 `stable`。`publish` 默认勾选，构建成功后会把安装包和更新清单上传到 OSS。仅验证构建时请取消勾选。
 
+发布前可在打包机仓库运行 `bash tests/test_qingclaw_client_packaging.sh ../qingclaw-dsh origin/release`。脚本会在临时目录分别应用两个平台的补丁并核对品牌资源，无需签名凭据。把最后一个参数换成历史标签可验证旧版重打。GitHub Actions 即使取消 `publish`，仍会执行签名、公证和制品留存。
+
 正式构建接受 `release` 分支或指向该分支历史的 `dsh-v*` 标签。手动选择 `test` 时，源码提交须在 `beta` 分支历史中。工作流在使用发布凭据前完成校验。
 
 版本号沿用 `qingclaw-dsh` 清单里的 product version：正式版原样发布（首个正式版为 `0.2.3-alpha.2`）。同一 base 需要重发时递增后缀（`0.2.3-alpha.2.1`、`0.2.3-alpha.2.2`…），绝不复用已发布的版本号：electron-updater 用 semver 比较，同号不会触发更新，带版本号的安装包又是长期 immutable 缓存，重传同号对已安装用户无效。

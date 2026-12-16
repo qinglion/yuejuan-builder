@@ -117,7 +117,7 @@ jobs:
       - name: Apply QingClaw packaging patch
         working-directory: qingclaw-dsh
         shell: bash
-        run: git apply "${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-packaging.patch"
+        run: bash "${GITHUB_WORKSPACE}/scripts/qingclaw/apply-packaging-patches.sh" windows
 
       - name: Split runtime preparation at upstream signing stages
         working-directory: qingclaw-dsh
@@ -138,7 +138,7 @@ jobs:
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: '24.9.0'
+          node-version: '24.22.3'
 
       - name: Activate pnpm 11.28.5
         run: |
@@ -199,23 +199,26 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Build and stage Windows Computer Use helper
-        # Publish from this QingClaw checkout and stage into the provider package so
-        # the unsigned win-unpacked build carries it; the existing SSL.com signing
-        # pass then authenticodes the helper PE files with the rest of the tree.
-        # Never download or reuse official DeepSeek helper artifacts.
+      - name: Validate Windows Computer Use helper and stage legacy builds
+        # RC2 packages its helper from this checkout during the primary stage.
+        # Retain the standalone publish for older tags. Both use the same signing pass.
         working-directory: qingclaw-dsh
         shell: pwsh
         run: |
-          $csproj = 'packages/experimental/cua-windows/native/entry/CuaWindows.csproj'
-          if (-not (Test-Path $csproj)) {
+          $native = 'packages/computer-use/cua-windows/native'
+          $legacy = -not (Test-Path -LiteralPath 'packages/computer-use/cua-windows' -PathType Container)
+          if ($legacy) { $native = 'packages/experimental/cua-windows/native' }
+          $csproj = Join-Path $native 'entry/CuaWindows.csproj'
+          if (-not (Test-Path -LiteralPath $csproj -PathType Leaf)) {
+            if (-not $legacy) { throw "Missing Windows CUA project: $csproj" }
             Write-Host '::warning::This source predates the Windows Computer Use helper; no helper is staged.'
             exit 0
           }
-          dotnet restore packages/experimental/cua-windows/native/cua-windows.slnx --locked-mode
+          dotnet restore "$native/cua-windows.slnx" --locked-mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project packages/experimental/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-restore
+          dotnet run --project "$native/tests/Protocol.Tests.csproj" --configuration Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not $legacy) { exit 0 }
           dotnet publish $csproj --configuration Release --runtime win-x64 --self-contained true --no-restore --output dist/cua-helper-win-x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $directory = 'dist/cua-helper-win-x64'
@@ -248,7 +251,7 @@ jobs:
           }
           $json = $metadata | ConvertTo-Json -Depth 5
           Set-Content -Path (Join-Path $directory 'cua-helper.json') -Value "$json`n" -NoNewline -Encoding utf8NoBOM
-          $destination = 'packages/experimental/cua-windows/native/bin/win-x64'
+          $destination = "$native/bin/win-x64"
           if (Test-Path $destination) { throw "Windows helper staging requires an empty native/bin/win-x64: $destination" }
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
           Copy-Item -Path (Join-Path $directory '*') -Destination $destination -Recurse

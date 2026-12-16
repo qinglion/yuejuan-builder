@@ -140,17 +140,12 @@ jobs:
       - name: Apply QingClaw packaging patch
         working-directory: qingclaw-dsh
         shell: bash
-        run: |
-          git apply "${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-packaging.patch"
-          # Older releases do not ship window restoration.
-          if [[ -f packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift ]]; then
-            git apply "${GITHUB_WORKSPACE}/scripts/qingclaw/patches/dsh-macos-window-cleanup.patch"
-          fi
+        run: bash "${GITHUB_WORKSPACE}/scripts/qingclaw/apply-packaging-patches.sh" macos
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: '24.9.0'
+          node-version: '24.22.3'
 
       - name: Activate pnpm 11.28.5
         run: |
@@ -215,11 +210,11 @@ jobs:
         env:
           DSH_PACKAGING_CONFIG_DIR: ${{ runner.temp }}/qingclaw-packaging
         run: |
-          if ! node -e "process.exit(require('./apps/cli/package.json').dependencies?.['@deepseek-ai/dsh-cua-bundle'] ? 0 : 1)"; then
+          if [[ ! -d packages/computer-use/cua-macos ]] && ! node -e "process.exit(require('./apps/cli/package.json').dependencies?.['@deepseek-ai/dsh-cua-bundle'] ? 0 : 1)"; then
             echo 'This source does not ship Computer Use in Desktop; no helper is staged.'
             exit 0
           fi
-          if [[ ! -f scripts/cua-helper/package.ts ]]; then
+          if [[ ! -d packages/computer-use/cua-macos && ! -f scripts/cua-helper/package.ts ]]; then
             echo '::warning::This source ships Computer Use but predates helper packaging; Computer Use cannot prepare its helper in this package.'
             exit 0
           fi
