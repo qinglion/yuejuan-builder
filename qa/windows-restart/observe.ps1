@@ -31,6 +31,8 @@ try {
                     $info = Get-CimInstance Win32_Process -Filter "ProcessId=$($candidate.Id)" -OperationTimeoutSec 3
                     $command = $info.CommandLine
                     if ($command -notmatch '(?:^|\s)"?--updated"?(?:\s|$)' -or $command -match '\s"?--type=') { continue }
+                    # Retain a handle before a fast exit so ExitCode remains available.
+                    $null = $candidate.Handle
                     $main = $candidate
                     $result.processId = $main.Id
                     $result.parentId = $info.ParentProcessId

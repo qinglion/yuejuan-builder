@@ -38,6 +38,21 @@ async function evaluate(page, expression) {
   }
 }
 
+function inspectHost() {
+  const script = String.raw`
+    $ErrorActionPreference = 'Stop'
+    $hosts = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$env:QC_OWNER" |
+      Where-Object { $_.ExecutablePath -eq $env:QC_EXE -and $_.CommandLine -match '[\\/]dsh-desktop-host[\\/]lib[\\/]index\.js' })
+    if ($hosts.Count -ne 1) { throw 'Expected exactly one Desktop Host' }
+    $hosts[0].ProcessId
+  `
+  const pid = Number(execFileSync('pwsh.exe', [
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
+  ], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] }))
+  if (!Number.isSafeInteger(pid) || pid < 1) throw new Error('Expected one running Desktop Host')
+  return pid
+}
+
 // The command is encoded so the process query cannot match its own command line.
 // Persist only PIDs and counts, never command lines, user paths or renderer content.
 function inspectStage() {
@@ -160,7 +175,9 @@ async function run() {
     }
     if (state.version && state.version !== target) throw new Error('Unexpected candidate')
     if (!helper && process.env.QC_HELPER) {
-      helper = await startHelper(process.env.QC_HELPER_MODE, process.env.QC_HELPER, process.env.QC_OWNER)
+      const owner = process.env.QC_HELPER_MODE === 'legacy' ? undefined : inspectHost()
+      helper = await startHelper(process.env.QC_HELPER_MODE, process.env.QC_HELPER, owner)
+      helper.evidence.host = owner
       report.helper = helper.evidence
       save()
     }

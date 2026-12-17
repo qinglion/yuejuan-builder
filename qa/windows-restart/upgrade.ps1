@@ -115,23 +115,49 @@ $app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe
     }
     $clickPath = Join-Path $evidenceDir 'updater.json'
     $resultPath = Join-Path $evidenceDir 'relaunch.json'
-    node ./qa/windows-restart/updater-ui.mjs $NewVersion $clickPath
-    if ($LASTEXITCODE -ne 0) { throw 'Application update prompt failed' }
-    $click = Get-Content $clickPath -Raw | ConvertFrom-Json
+    # The busy probe can outlive the old Host. Start observing immediately after the click.
+    $driver = Start-Process node -ArgumentList @('./qa/windows-restart/updater-ui.mjs', $NewVersion, 'evidence/updater.json') -PassThru -NoNewWindow
+    $deadline = [datetime]::UtcNow.AddMinutes(14)
+    while ($true) {
+        if (Test-Path $clickPath) {
+            try { $click = Get-Content $clickPath -Raw | ConvertFrom-Json } catch { $click = $null }
+            if ($click.clickMs) { break }
+        }
+        if ($driver.HasExited -or [datetime]::UtcNow -gt $deadline) {
+            if ($driver.HasExited -and $driver.ExitCode -eq 0) {
+                $click = Get-Content $clickPath -Raw | ConvertFrom-Json
+                if ($click.clickMs) { break }
+            }
+            throw 'Application update prompt failed'
+        }
+        Start-Sleep -Milliseconds 80
+    }
+    if ($click.helper) {
+        $service = Get-Process -Id $click.helper.pid -ErrorAction SilentlyContinue
+        if ($service) {
+            $null = $service.Handle
+            if ($service.Path -ne $env:QC_HELPER) { throw 'Helper path mismatch' }
+        }
+    }
     $summary.stageObserved = $click.staged
     $summary.preparationMs = $click.openToPromptMs
     & ./qa/windows-restart/observe.ps1 -Executable $env:QC_EXE -ClickMs $click.clickMs -OutputPath $resultPath
+    if (!$driver.WaitForExit(5000) -or $driver.ExitCode -ne 0) { throw 'Update driver did not finish' }
+    $click = Get-Content $clickPath -Raw | ConvertFrom-Json
     $timing = Get-Content $resultPath -Raw | ConvertFrom-Json
     $summary.exitMs = if ($oldApp.HasExited) { ([DateTimeOffset]$oldApp.ExitTime).ToUnixTimeMilliseconds() - $click.clickMs }
     $summary.processMs = $timing.processMs
     $summary.windowMs = $timing.windowMs
     $summary.inputMs = $timing.inputMs
+    $summary.underEightSeconds = $timing.inputVerified -and $timing.inputMs -lt 8000
     $summary.inputStatus = $timing.status
+    $summary.earlyExits = $timing.earlyExits.Count
     $summary.directParent = $timing.parentId -in $click.stage.stagePids
     if ($env:QC_HELPER) {
         $summary.helper = $click.helper.mode
         $summary.helperCalls = $click.helper.calls
-        $summary.helperExited = $null -eq (Get-Process -Id $click.helper.pid -ErrorAction SilentlyContinue)
+        $summary.helperExited = !$service -or $service.HasExited
+        if ($service -and $service.HasExited) { $summary.helperExitMs = ([DateTimeOffset]$service.ExitTime).ToUnixTimeMilliseconds() - $click.clickMs }
         if (!$summary.helperExited) { throw 'Previous helper still running' }
         if ($env:QC_HELPER_MODE -eq 'busy' -and ($summary.helperCalls -lt 2 -or $click.helper.lastCallMs -lt $click.clickMs)) {
             throw 'No active helper traffic during restart'
@@ -151,10 +177,12 @@ $app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe
     if ($env:QC_STANDARD -eq 'yes' -and $Mode -eq 'staged' -and !$summary.directParent) {
         throw 'Expected a direct launch by the running stage installer'
     }
+    if ($timing.earlyExits.Count) { throw 'Relaunch contained an early process exit' }
+    if (!$timing.inputVerified) { throw "Input was not verified ($($timing.status))" }
     $summary.passed = $true
-    if (!$timing.inputVerified) { Write-Host "::warning::Input was not verified ($($timing.status)). Window timing is not input timing." }
 } finally {
-    if ($click -and !$summary.passed) {
+    if ($driver -and !$driver.HasExited) { Stop-Process -Id $driver.Id -ErrorAction SilentlyContinue }
+    if ($click.clickMs -and !$summary.passed) {
         $summary.observedVersion = (Registration).DisplayVersion
         $running = @(Get-Process -Name '青狮龙虾' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:QC_EXE })
         $summary.remainingProcesses = $running.Count
@@ -178,10 +206,10 @@ $app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe
     if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
     if ($env:DSH_DESKTOP_UPDATE_JOURNAL_DIR -and (Test-Path $env:DSH_DESKTOP_UPDATE_JOURNAL_DIR)) {
         $events = @(Get-ChildItem $env:DSH_DESKTOP_UPDATE_JOURNAL_DIR -Filter '*.jsonl' | ForEach-Object {
-            Get-Content -LiteralPath $_.FullName | Where-Object { $_ } | ConvertFrom-Json | Select-Object -Property @('time','version','event','phase','errorCode')
+            Get-Content -LiteralPath $_.FullName | Where-Object { $_ } | ConvertFrom-Json | Select-Object -Property @('time','pid','version','event','phase','errorCode')
         })
         $events | ConvertTo-Json | Set-Content (Join-Path $evidenceDir 'milestones.json')
-        $ready = $events | Where-Object { $_.version -eq $NewVersion -and $_.event -eq 'workspace-ready' } | Select-Object -First 1
+        $ready = $events | Where-Object { $_.version -eq $NewVersion -and $_.pid -eq $timing.processId -and $_.event -eq 'workspace-ready' } | Select-Object -First 1
         if ($ready -and $click.clickMs) { $summary.hostMarkerMs = ([DateTimeOffset]$ready.time).ToUnixTimeMilliseconds() - $click.clickMs }
     }
     $summary | ConvertTo-Json | Tee-Object -FilePath (Join-Path $evidenceDir 'summary.json')
