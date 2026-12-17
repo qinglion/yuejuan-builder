@@ -1,9 +1,28 @@
-# Report only enabled administrator membership, never token contents or account details.
+# Record enabled administrator membership and the mandatory integrity level separately.
 if (-not ('RestartProbe.Privileges' -as [type])) {
     Add-Type -Namespace RestartProbe -Name Privileges -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError=true)]
 public static extern bool OpenProcessToken(System.IntPtr process, uint access, out Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token);
+[System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError=true)]
+public static extern bool GetTokenInformation(Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token, int type, System.IntPtr buffer, int length, out int needed);
 '@
+}
+function Get-ProcessIntegrity([int]$ProcessId) {
+    $process = Get-Process -Id $ProcessId
+    $token = $null
+    $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal(256)
+    try {
+        $size = 0
+        if (![RestartProbe.Privileges]::OpenProcessToken($process.Handle, 8, [ref]$token)) { throw 'Cannot query integrity' }
+        if (![RestartProbe.Privileges]::GetTokenInformation($token, 25, $buffer, 256, [ref]$size)) { throw 'Cannot read integrity label' }
+        $sid = [Security.Principal.SecurityIdentifier]::new([Runtime.InteropServices.Marshal]::ReadIntPtr($buffer))
+        if ($sid.Value -notmatch '^S-1-16-(\d+)$') { throw 'Unexpected integrity label' }
+        return [int]$Matches[1]
+    } finally {
+        [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
+        if ($token) { $token.Dispose() }
+        $process.Dispose()
+    }
 }
 function Get-ProcessAdminFlag([int]$ProcessId) {
     $process = Get-Process -Id $ProcessId

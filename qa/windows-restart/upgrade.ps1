@@ -79,26 +79,17 @@ try {
         # Ask Windows to run this instance with standard-user rights on the same interactive desktop.
         $launcher = Join-Path $env:RUNNER_TEMP 'start-standard.ps1'
         $started = Join-Path $env:RUNNER_TEMP 'standard.json'
-        @'
-param([string]$Output, [string]$Method)
-$ErrorActionPreference = 'Stop'
-$elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if ($elevated) { throw 'Expected a standard-user process' }
-$reg = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -match 'QingClaw|青狮' }
-$info = [Diagnostics.ProcessStartInfo]::new()
-$info.FileName = Join-Path $reg.InstallLocation '青狮龙虾.exe'
-$info.Arguments = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392'
-$info.UseShellExecute = $Method -eq 'shell'
-$app = [Diagnostics.Process]::Start($info)
-@{ processId = $app.Id; elevated = $elevated } | ConvertTo-Json | Set-Content $Output
-'@ | Set-Content $launcher -Encoding utf8BOM
+        Copy-Item ./qa/windows-restart/process-role.ps1 (Join-Path $env:RUNNER_TEMP 'process-role.ps1')
+        Get-Content -Raw ./qa/windows-restart/start-standard.ps1 | Set-Content $launcher -Encoding utf8BOM
         & runas.exe /trustlevel:0x20000 "powershell.exe -NoProfile -File ""$launcher"" ""$started"" $env:QC_LAUNCH"
         if ($LASTEXITCODE -ne 0) { throw 'Standard-user launch failed' }
         for ($i = 0; $i -lt 150 -and !(Test-Path -LiteralPath $started); $i++) { Start-Sleep -Milliseconds 100 }
         $launch = Get-Content $started -Raw | ConvertFrom-Json
+        if ($launch.failureLine) { throw "Launcher failed at line $($launch.failureLine) ($($launch.failureType))" }
         $oldApp = Get-Process -Id $launch.processId
         if ($oldApp.Path -ne $env:QC_EXE -or $launch.elevated) { throw 'Unexpected standard-user application' }
         $summary.elevated = $launch.elevated
+        $summary.originalIntegrity = $launch.originalIntegrity
     } else {
         $oldApp = Start-Process -FilePath $env:QC_EXE -ArgumentList $debugFlags -PassThru
     }
@@ -172,6 +163,9 @@ $app = [Diagnostics.Process]::Start($info)
     $summary.appAdmin = $click.stage.appAdmin
     $summary.stageAdmin = $click.stage.stageAdmin
     $summary.updatedAdmin = Get-ProcessAdminFlag $timing.processId
+    $summary.appIntegrity = $click.stage.appIntegrity
+    $summary.stageIntegrity = $click.stage.stageIntegrity
+    $summary.updatedIntegrity = Get-ProcessIntegrity $timing.processId
     $summary.parentType = $timing.parentType
     if ($env:QC_HELPER) {
         $summary.helper = $click.helper.mode
@@ -194,8 +188,16 @@ $app = [Diagnostics.Process]::Start($info)
         throw 'Post-install checks failed'
     }
     if ($click.staged -ne ($Mode -eq 'staged')) { throw 'Unexpected updater handoff path' }
-    if ($env:QC_STANDARD -eq 'yes' -and $Mode -eq 'staged' -and !$summary.directParent) {
-        throw 'Expected a direct launch by the running stage installer'
+    if ($Mode -eq 'staged') {
+        if ($env:QC_LAUNCH -eq 'medium') {
+            if ($summary.appAdmin -or $summary.stageAdmin -or $summary.updatedAdmin -or
+                $summary.appIntegrity -ne 8192 -or $summary.stageIntegrity -ne 8192 -or $summary.updatedIntegrity -ne 8192) {
+                throw 'Expected an end-to-end medium integrity update'
+            }
+            if (!$summary.directParent) { throw 'Expected a direct launch by the running stage installer' }
+        } elseif ($summary.stageIntegrity -ge 12288) {
+            if ($summary.directParent -or $summary.parentType -ne 'explorer') { throw 'Expected shell launch from High integrity' }
+        } elseif (!$summary.directParent) { throw 'Expected direct launch at standard integrity' }
     }
     if ($timing.earlyExits.Count) { throw 'Relaunch contained an early process exit' }
     if (!$timing.inputVerified) { throw "Input was not verified ($($timing.status))" }

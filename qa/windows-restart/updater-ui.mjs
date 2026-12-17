@@ -69,7 +69,10 @@ function inspectStage() {
       Where-Object { $_.CommandLine -match '(?:^|\s)/DSH_STAGE_V1(?:\s|$)' } |
       Select-Object -ExpandProperty ProcessId)
     $stageAdmin = if ($pids.Count -eq 1) { Get-ProcessAdminFlag $pids[0] }
+    $stageIntegrity = if ($pids.Count -eq 1) { Get-ProcessIntegrity $pids[0] }
     [ordered]@{
+      appIntegrity = Get-ProcessIntegrity $env:QC_OWNER
+      stageIntegrity = $stageIntegrity
       stageAdmin = $stageAdmin
       appAdmin = Get-ProcessAdminFlag $env:QC_OWNER
       stagePids = $pids

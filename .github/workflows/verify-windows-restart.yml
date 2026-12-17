@@ -23,8 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: diagnostic-shell, helper: none, standard: 'yes', launch: shell }
-          - { name: diagnostic-native, helper: none, standard: 'yes', launch: native }
+          - { name: diagnostic-medium, helper: none, standard: 'yes', launch: medium }
+          - { name: diagnostic-restricted, helper: none, standard: 'yes', launch: native }
           - { name: diagnostic-admin, helper: none, standard: 'no', launch: native }
     steps:
       - uses: actions/checkout@v4
