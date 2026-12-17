@@ -15,11 +15,51 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: baseline-standard
+          - name: rc2-first
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50015682103
+            version: 0.3.0-rc.2.20261217.1
+            mode: classic
+            helper: none
+            standard: "yes"
+          - name: alpha-idle
             previous: 48302037041
             old: 0.2.3-alpha.4.1
-            candidate: 49829185344
-            version: 0.3.0-rc.2
+            candidate: 50015682103
+            version: 0.3.0-rc.2.20261217.1
+            mode: classic
+            helper: legacy
+            standard: "no"
+          - name: rc2-idle
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50015682103
+            version: 0.3.0-rc.2.20261217.1
+            mode: classic
+            helper: idle
+            standard: "no"
+          - name: rc2-busy
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50015682103
+            version: 0.3.0-rc.2.20261217.1
+            mode: classic
+            helper: busy
+            standard: "no"
+          - name: rc2-first-2
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50015682103
+            version: 0.3.0-rc.2.20261217.1
+            mode: classic
+            helper: none
+            standard: "yes"
+          - name: rc2-first-3
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50015682103
+            version: 0.3.0-rc.2.20261217.1
             mode: classic
             helper: none
             standard: "yes"

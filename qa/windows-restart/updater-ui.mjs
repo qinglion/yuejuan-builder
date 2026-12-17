@@ -75,6 +75,48 @@ function restart(version, click) {
   return ms
 }
 
+// Collect relative timestamps only. The original working app has a local
+// debugging port, but the automatically restarted app must be observed via UIA.
+function measureBoot() {
+  if (!window.__restartTiming) {
+    const marks = {}
+    const busy = []
+    performance.setResourceTimingBufferSize(2500)
+    new PerformanceObserver(list => {
+      for (const task of list.getEntries()) busy.push(Math.round(task.duration))
+    }).observe({ type: 'longtask', buffered: true })
+    const mark = key => { marks[key] ??= Math.round(performance.now()) }
+    const take = () => {
+      if (document.querySelector('[data-dsh-boot]')) mark('boot')
+      if (document.getElementById('qingclaw-boot')) mark('brand')
+      const composer = document.querySelector('[data-composer-input][contenteditable="true"]')
+      if (composer?.getClientRects().length) {
+        mark('composer')
+        const rect = composer.getBoundingClientRect()
+        if (composer.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) mark('uncovered')
+      }
+    }
+    mark('observed')
+    const observer = new MutationObserver(take)
+    observer.observe(document.body, { childList: true, subtree: true })
+    window.__restartTiming = { marks, busy, take, observer }
+  }
+  const { marks, busy, take, observer } = window.__restartTiming
+  take()
+  if (!marks.uncovered && performance.now() - marks.observed < 30000) return null
+  observer.disconnect()
+  const scripts = performance.getEntriesByType('resource').filter(entry => entry.initiatorType === 'script')
+  const batches = window.__DSH_BOOT__?.batches || []
+  const stats = phase => {
+    const urls = new Set(batches.filter(batch => batch.phase === phase).map(batch => new URL(batch.url, location.href).href))
+    const entries = scripts.filter(entry => urls.has(entry.name))
+    return entries.length ? { count: entries.length, first: Math.round(Math.min(...entries.map(entry => entry.startTime))),
+      last: Math.round(Math.max(...entries.map(entry => entry.responseEnd))), bytes: entries.reduce((n, e) => n + e.decodedBodySize, 0) } : null
+  }
+  return { marks, bootstrap: stats('bootstrap'), application: stats('application'), scriptCount: scripts.length,
+    longTaskCount: busy.length, longestTaskMs: Math.max(0, ...busy), longTaskTotalMs: busy.reduce((x, y) => x + y, 0) }
+}
+
 async function run() {
   if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || !process.env.QC_EXE) {
     throw new Error('Disposable Windows runner required')
@@ -98,6 +140,11 @@ async function run() {
     }
     if (!app) continue
     report.appMs ??= Date.now()
+    if (!report.boot && Date.now() - report.appMs < 35000) {
+      report.boot = await evaluate(app, '(' + measureBoot + ')()').catch(() => null)
+      if (!report.boot) continue
+      save()
+    }
     const state = await evaluate(app, 'window.dshDesktop?.updates?.status()').catch(() => null)
     if (!state) continue
     if (!knownPhases.includes(state.phase)) throw new Error('Unexpected updater state')
