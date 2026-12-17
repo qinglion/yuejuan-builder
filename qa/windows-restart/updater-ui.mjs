@@ -122,6 +122,21 @@ function measureBoot(probe) {
     }
     document.addEventListener('load', loadedScript, true)
     const mark = key => { marks[key] ??= Math.round(performance.now()) }
+    const requests = []
+    const originalFetch = window.fetch
+    if (probe === 'timeline') {
+      // Timer data only from local RPCs. Never record query strings, bodies or headers.
+      window.fetch = function (input, init) {
+        const response = originalFetch.call(this, input, init)
+        if (typeof input === 'string' && /^\/?api\/[A-Za-z-]+\/[A-Za-z]+$/.test(input) && requests.length < 160) {
+          const timing = [input.split('/').slice(-2).join('/'), Math.round(performance.now())]
+          requests.push(timing)
+          const done = () => timing.push(Math.round(performance.now()))
+          response.then(done, done)
+        }
+        return response
+      }
+    }
     if (probe) {
       // Both arms observe the same readiness promise. Only the experimental arm
       // issues preload hints, and only for script rows owned by this app origin.
@@ -152,6 +167,7 @@ function measureBoot(probe) {
         if (arc >= 285) mark('activated')
       }
       if (marks.boot && !document.querySelector('[data-dsh-boot]')) mark('mounted')
+      if (document.querySelector('[data-composer-input]')) mark('inertOrActive')
       const composer = document.querySelector('[data-composer-input][contenteditable="true"]')
       if (composer?.getClientRects().length) {
         mark('composer')
@@ -161,14 +177,15 @@ function measureBoot(probe) {
     }
     mark('observed')
     const observer = new MutationObserver(take)
-    observer.observe(document.body, { childList: true, subtree: true })
-    window.__restartTiming = { marks, busy, take, observer, loaded, loadedScript, tasks, spans }
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['contenteditable'] })
+    window.__restartTiming = { marks, busy, take, observer, loaded, loadedScript, tasks, spans, originalFetch, requests }
   }
   const { marks, busy, take, observer, loaded, loadedScript, tasks } = window.__restartTiming
   take()
   if (!marks.uncovered && performance.now() - marks.observed < 30000) return null
   observer.disconnect()
   tasks.disconnect()
+  if (probe === 'timeline') window.fetch = window.__restartTiming.originalFetch
   document.removeEventListener('load', loadedScript, true)
   const scripts = performance.getEntriesByType('resource').filter(entry => entry.initiatorType === 'script')
   const batches = window.__DSH_BOOT__?.batches || []
@@ -182,6 +199,7 @@ function measureBoot(probe) {
       resources: entries.length, bytes: entries.reduce((n, e) => n + e.decodedBodySize, 0) }
   }
   return { marks, originMs: Math.round(performance.timeOrigin),
+    requests: window.__restartTiming.requests,
     scriptLoadTimes: Array.from(loaded.values()).slice(0, 50), taskTimes: window.__restartTiming.spans,
     bootstrap: stats('bootstrap'), application: stats('application'), scriptCount: loaded.size,
     longTaskCount: busy.length, longestTaskMs: Math.max(0, ...busy), longTaskTotalMs: busy.reduce((x, y) => x + y, 0) }
