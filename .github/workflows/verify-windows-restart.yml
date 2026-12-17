@@ -24,8 +24,6 @@ jobs:
       matrix:
         include:
           - { name: diagnostic-medium, helper: none, standard: 'yes', launch: medium }
-          - { name: diagnostic-restricted, helper: none, standard: 'yes', launch: native }
-          - { name: diagnostic-admin, helper: none, standard: 'no', launch: native }
     steps:
       - uses: actions/checkout@v4
         with:

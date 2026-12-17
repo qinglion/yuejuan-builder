@@ -1,7 +1,8 @@
 param([string]$Output, [string]$Method)
 $ErrorActionPreference = 'Stop'
 trap {
-    @{ failureLine = $_.InvocationInfo.ScriptLineNumber; failureType = $_.Exception.GetType().Name } | ConvertTo-Json | Set-Content $Output
+    $file = [IO.Path]::GetFileName($_.InvocationInfo.ScriptName)
+    @{ failureFile = $file; failureLine = $_.InvocationInfo.ScriptLineNumber; failureType = $_.Exception.GetType().Name } | ConvertTo-Json | Set-Content $Output
     exit 1
 }
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Expected disposable runner' }
@@ -37,7 +38,7 @@ public static extern bool SetTokenInformation(Microsoft.Win32.SafeHandles.SafeAc
         [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
     }
 }
-if ($Method -eq 'medium' -and (Get-ProcessIntegrity $PID) -ne 8192) { throw 'Expected medium integrity' }
+# The parent verifies the actual application and installer roles independently.
 $reg = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -match 'QingClaw|青狮' }
 $info = [Diagnostics.ProcessStartInfo]::new()
 $info.FileName = Join-Path $reg.InstallLocation '青狮龙虾.exe'

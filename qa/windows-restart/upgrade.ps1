@@ -85,8 +85,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Standard-user launch failed' }
         for ($i = 0; $i -lt 150 -and !(Test-Path -LiteralPath $started); $i++) { Start-Sleep -Milliseconds 100 }
         $launch = Get-Content $started -Raw | ConvertFrom-Json
-        if ($launch.failureLine) { throw "Launcher failed at line $($launch.failureLine) ($($launch.failureType))" }
+        if ($launch.failureLine) { throw "Launcher failed in $($launch.failureFile) at line $($launch.failureLine) ($($launch.failureType))" }
         $oldApp = Get-Process -Id $launch.processId
+        if ($env:QC_LAUNCH -eq 'medium' -and (Get-ProcessIntegrity $oldApp.Id) -ne 8192) { throw 'Original app was not at medium integrity' }
         if ($oldApp.Path -ne $env:QC_EXE -or $launch.elevated) { throw 'Unexpected standard-user application' }
         $summary.elevated = $launch.elevated
         $summary.originalIntegrity = $launch.originalIntegrity

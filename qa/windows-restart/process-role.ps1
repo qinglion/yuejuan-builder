@@ -13,7 +13,9 @@ function Get-ProcessIntegrity([int]$ProcessId) {
     $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal(256)
     try {
         $size = 0
-        if (![RestartProbe.Privileges]::OpenProcessToken($process.Handle, 8, [ref]$token)) { throw 'Cannot query integrity' }
+        # After dropping our own integrity, reopening this process with full access can fail.
+        $handle = if ($ProcessId -eq $PID) { [IntPtr]::new(-1) } else { $process.Handle }
+        if (![RestartProbe.Privileges]::OpenProcessToken($handle, 8, [ref]$token)) { throw 'Cannot query integrity' }
         if (![RestartProbe.Privileges]::GetTokenInformation($token, 25, $buffer, 256, [ref]$size)) { throw 'Cannot read integrity label' }
         $sid = [Security.Principal.SecurityIdentifier]::new([Runtime.InteropServices.Marshal]::ReadIntPtr($buffer))
         if ($sid.Value -notmatch '^S-1-16-(\d+)$') { throw 'Unexpected integrity label' }
