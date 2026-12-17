@@ -69,7 +69,8 @@ try {
     # The shell fallback starts the next app with the interactive user's environment.
     $env:OPENCLACKY_API_KEY = 'offline-upgrade-test-only'
     $env:DSH_DESKTOP_UPDATE_JOURNAL_DIR = Join-Path $env:RUNNER_TEMP 'update-journal'
-    foreach ($key in 'OPENCLACKY_API_KEY','DSH_DESKTOP_UPDATE_JOURNAL_DIR') {
+    $env:DSH_DESKTOP_DIAGNOSTIC_FILE = Join-Path $env:RUNNER_TEMP 'startup-diagnostic.log'
+    foreach ($key in 'OPENCLACKY_API_KEY','DSH_DESKTOP_UPDATE_JOURNAL_DIR','DSH_DESKTOP_DIAGNOSTIC_FILE') {
         [Environment]::SetEnvironmentVariable($key, [Environment]::GetEnvironmentVariable($key), 'User')
     }
     $debugFlags = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392'
@@ -100,7 +101,17 @@ $app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe
     if ($env:QC_HELPER_MODE -in @('idle','busy','legacy')) {
         $env:QC_OWNER = $oldApp.Id
         $env:QC_HELPER = Join-Path $prior.InstallLocation 'resources\app.asar.unpacked\dsh\node_modules\@deepseek-ai\dsh-cua-windows\native\bin\win-x64\dsh-cua-windows.exe'
-        if ((Publisher $env:QC_HELPER) -ne $before.publisher) { throw 'Unexpected helper publisher' }
+        if ($env:QC_HELPER_MODE -eq 'legacy' -and $OldVersion -eq '0.2.3-alpha.4.1') {
+            # The early alpha signed the container only. Compare the installed file with its authenticated payload.
+            $check = Join-Path $env:RUNNER_TEMP 'signed-reference'
+            $member = [IO.Path]::GetRelativePath($prior.InstallLocation, $env:QC_HELPER)
+            & '7z.exe' 'e' '-y' '-bso0' "-o$check" -- $before.file '$PLUGINSDIR\app-64.7z'
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to extract the signed payload' }
+            & '7z.exe' 'e' '-y' '-bso0' "-o$check" -- (Join-Path $check 'app-64.7z') $member
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $env:QC_HELPER).Hash -ne (Get-FileHash (Join-Path $check 'dsh-cua-windows.exe')).Hash) {
+                throw 'Installed legacy helper differs from the signed payload'
+            }
+        } elseif ((Publisher $env:QC_HELPER) -ne $before.publisher) { throw 'Unexpected helper publisher' }
     }
     $clickPath = Join-Path $evidenceDir 'updater.json'
     $resultPath = Join-Path $evidenceDir 'relaunch.json'
@@ -143,6 +154,27 @@ $app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe
     $summary.passed = $true
     if (!$timing.inputVerified) { Write-Host "::warning::Input was not verified ($($timing.status)). Window timing is not input timing." }
 } finally {
+    if ($click -and !$summary.passed) {
+        $summary.observedVersion = (Registration).DisplayVersion
+        $running = @(Get-Process -Name '青狮龙虾' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:QC_EXE })
+        $summary.remainingProcesses = $running.Count
+        $summary.visible = @($running | Where-Object { $_.MainWindowHandle -ne 0 }).Count
+        if (!$running.Count -and $summary.observedVersion -eq $NewVersion -and (Publisher $env:QC_EXE) -eq $after.publisher) {
+            # A manual retry is diagnostic only. It cannot satisfy the relaunch assertion.
+            $stderrFile = Join-Path $env:RUNNER_TEMP 'startup-stderr.log'
+            $retry = Start-Process $env:QC_EXE -PassThru -RedirectStandardError $stderrFile
+            $summary.retryExited = $retry.WaitForExit(20000)
+            $summary.retryCode = $retry.ExitCode
+            $summary.retryWindow = $retry.MainWindowHandle -ne 0
+        }
+        $diagnostics = @(Get-ChildItem (Join-Path $env:APPDATA QingClaw) -File -Recurse -Filter 'crash-*.log' -ErrorAction SilentlyContinue | ForEach-Object FullName)
+        foreach ($log in @($env:DSH_DESKTOP_DIAGNOSTIC_FILE, $stderrFile) + $diagnostics) {
+            if ($log -and (Test-Path $log)) {
+                Get-Content $log -TotalCount 70 | Where-Object { $_ -match 'Error:|Exception:|^[A-Z_]+:|^ *at .+\.js|^ *at .+\.mjs|^ *at .+\.cjs' -and $_ -notmatch 'token|cookie|secret|password|key|https?://' } |
+                    Select-Object -First 8 | ForEach-Object { Write-Host ('Diagnostic: ' + $_.Substring(0, [Math]::Min(220, $_.Length))) }
+            }
+        }
+    }
     if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
     if ($env:DSH_DESKTOP_UPDATE_JOURNAL_DIR -and (Test-Path $env:DSH_DESKTOP_UPDATE_JOURNAL_DIR)) {
         $events = @(Get-ChildItem $env:DSH_DESKTOP_UPDATE_JOURNAL_DIR -Filter '*.jsonl' | ForEach-Object {

@@ -13,6 +13,7 @@ $result = [ordered]@{
     inputMs = $null
     inputVerified = $false
     status = 'updated-process-not-observed'
+    earlyExits = @()
 }
 function ElapsedMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $ClickMs }
 function Save-Observation { $result | ConvertTo-Json | Set-Content -LiteralPath $OutputPath -Encoding utf8NoBOM }
@@ -21,6 +22,7 @@ $name = [IO.Path]::GetFileNameWithoutExtension($Executable)
 $main = $null
 try {
     while ((ElapsedMs) -lt 200000) {
+        if ($result.earlyExits.Count -and (ElapsedMs) -gt ($result.earlyExits[-1].timeMs + 20000)) { break }
         if (!$main) {
             foreach ($candidate in [Diagnostics.Process]::GetProcessesByName($name)) {
                 try {
@@ -40,7 +42,12 @@ try {
         }
         if ($main) {
             $main.Refresh()
-            if ($main.HasExited) { $result.status = 'exited-before-window'; break }
+            if ($main.HasExited) {
+                $result.status = 'exited-before-window'
+                $result.earlyExits += @{ timeMs = ElapsedMs; pid = $main.Id; code = $main.ExitCode }
+                $main = $null
+                continue
+            }
             # MainWindowHandle selects a visible, unowned top-level window in this process.
             if ($main.MainWindowHandle -ne [IntPtr]::Zero) {
                 $result.windowMs = ElapsedMs
