@@ -7,6 +7,98 @@ permissions:
   actions: read
 
 jobs:
+  upgrade:
+    runs-on: windows-2022
+    name: ${{ matrix.name }}
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rc2-first
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50022719204
+            version: 0.3.0-rc.2.20261217.3
+            mode: classic
+            helper: none
+            standard: "yes"
+          - name: alpha-idle
+            previous: 48302037041
+            old: 0.2.3-alpha.4.1
+            candidate: 50022719204
+            version: 0.3.0-rc.2.20261217.3
+            mode: classic
+            helper: legacy
+            standard: "no"
+          - name: rc2-idle
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50022719204
+            version: 0.3.0-rc.2.20261217.3
+            mode: classic
+            helper: idle
+            standard: "no"
+          - name: rc2-busy
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50022719204
+            version: 0.3.0-rc.2.20261217.3
+            mode: classic
+            helper: busy
+            standard: "no"
+          - name: rc2-first-2
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50022719204
+            version: 0.3.0-rc.2.20261217.3
+            mode: classic
+            helper: none
+            standard: "yes"
+          - name: rc2-first-3
+            previous: 49829185344
+            old: 0.3.0-rc.2
+            candidate: 50022719204
+            version: 0.3.0-rc.2.20261217.3
+            mode: classic
+            helper: none
+            standard: "yes"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-${{ matrix.old }}
+          run-id: ${{ matrix.previous }}
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-${{ matrix.version }}
+          run-id: ${{ matrix.candidate }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Exercise the installed application and verify automatic relaunch
+        shell: pwsh
+        env:
+          OLD_VERSION: ${{ matrix.old }}
+          NEW_VERSION: ${{ matrix.version }}
+          QC_STANDARD: ${{ matrix.standard }}
+          QC_HELPER_MODE: ${{ matrix.helper }}
+          MODE: ${{ matrix.mode }}
+        run: ./qa/windows-restart/upgrade.ps1 -OldVersion $env:OLD_VERSION -NewVersion $env:NEW_VERSION -Mode $env:MODE
+      - name: Retain only timing and assertion results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restart-${{ matrix.name }}
+          path: evidence/*.json
+          retention-days: 7
+          if-no-files-found: warn
   helper:
     name: Shared helper lifetime (20 cycles)
     runs-on: windows-2022
@@ -16,7 +108,7 @@ jobs:
         with:
           persist-credentials: false
           repository: qinglion/qingclaw-dsh
-          ref: 105497320ef05b93d053efc12def21959dfdaf81
+          ref: 405801d23bab9a602f6f0054bf29ad563ecb5faa
           sparse-checkout: packages/computer-use/cua-windows/tests
           path: client
       - uses: actions/setup-node@v4
@@ -24,15 +116,15 @@ jobs:
           node-version: '24.22.3'
       - uses: actions/download-artifact@v4
         with:
-          name: qingclaw-windows-0.3.0-rc.2.20261217.1
-          run-id: 50015682103
+          name: qingclaw-windows-0.3.0-rc.2.20261217.3
+          run-id: 50022719204
           github-token: ${{ github.token }}
           path: candidate
       - name: Exercise two Hosts, the last exit and directory rename on each cycle
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = Get-Item 'candidate/qingclaw-0.3.0-rc.2.20261217.1-windows-x64.exe'
+          $exe = Get-Item 'candidate/qingclaw-0.3.0-rc.2.20261217.3-windows-x64.exe'
           function Check-Signer($File) {
             $sig = Get-AuthenticodeSignature -LiteralPath $File
             if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Shenzhen Qinglion Technology') { throw 'Unexpected signer' }

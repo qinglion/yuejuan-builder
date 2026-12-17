@@ -97,9 +97,19 @@ function measureBoot() {
     const marks = {}
     const busy = []
     performance.setResourceTimingBufferSize(2500)
-    new PerformanceObserver(list => {
+    const tasks = new PerformanceObserver(list => {
       for (const task of list.getEntries()) busy.push(Math.round(task.duration))
-    }).observe({ type: 'longtask', buffered: true })
+    })
+    tasks.observe({ type: 'longtask', buffered: true })
+    // The app's custom scheme can omit PerformanceResourceTiming entries.
+    // Capture DOM script completion as a separate measurement, without retaining URLs.
+    const loaded = new Map()
+    const loadedScript = event => {
+      if (event.target instanceof HTMLScriptElement && event.target.src) {
+        loaded.set(event.target.src, Math.round(performance.now()))
+      }
+    }
+    document.addEventListener('load', loadedScript, true)
     const mark = key => { marks[key] ??= Math.round(performance.now()) }
     const take = () => {
       if (document.querySelector('[data-dsh-boot]')) mark('boot')
@@ -114,21 +124,26 @@ function measureBoot() {
     mark('observed')
     const observer = new MutationObserver(take)
     observer.observe(document.body, { childList: true, subtree: true })
-    window.__restartTiming = { marks, busy, take, observer }
+    window.__restartTiming = { marks, busy, take, observer, loaded, loadedScript, tasks }
   }
-  const { marks, busy, take, observer } = window.__restartTiming
+  const { marks, busy, take, observer, loaded, loadedScript, tasks } = window.__restartTiming
   take()
   if (!marks.uncovered && performance.now() - marks.observed < 30000) return null
   observer.disconnect()
+  tasks.disconnect()
+  document.removeEventListener('load', loadedScript, true)
   const scripts = performance.getEntriesByType('resource').filter(entry => entry.initiatorType === 'script')
   const batches = window.__DSH_BOOT__?.batches || []
   const stats = phase => {
     const urls = new Set(batches.filter(batch => batch.phase === phase).map(batch => new URL(batch.url, location.href).href))
     const entries = scripts.filter(entry => urls.has(entry.name))
-    return entries.length ? { count: entries.length, first: Math.round(Math.min(...entries.map(entry => entry.startTime))),
-      last: Math.round(Math.max(...entries.map(entry => entry.responseEnd))), bytes: entries.reduce((n, e) => n + e.decodedBodySize, 0) } : null
+    const completions = Array.from(urls, url => loaded.get(url)).filter(Number.isFinite)
+    return { expected: urls.size, loaded: completions.length,
+      firstLoaded: completions.length ? Math.min(...completions) : null,
+      lastLoaded: completions.length ? Math.max(...completions) : null,
+      resources: entries.length, bytes: entries.reduce((n, e) => n + e.decodedBodySize, 0) }
   }
-  return { marks, bootstrap: stats('bootstrap'), application: stats('application'), scriptCount: scripts.length,
+  return { marks, bootstrap: stats('bootstrap'), application: stats('application'), scriptCount: loaded.size,
     longTaskCount: busy.length, longestTaskMs: Math.max(0, ...busy), longTaskTotalMs: busy.reduce((x, y) => x + y, 0) }
 }
 
