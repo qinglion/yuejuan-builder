@@ -36,6 +36,10 @@ try {
                     $main = $candidate
                     $result.processId = $main.Id
                     $result.parentId = $info.ParentProcessId
+                    $parent = Get-Process -Id $info.ParentProcessId -ErrorAction SilentlyContinue
+                    $result.parentType = if (!$parent) { 'exited' } elseif ($parent.ProcessName -eq 'explorer') {
+                        'explorer'
+                    } elseif ($parent.ProcessName -match 'qingclaw|installer|setup|青狮') { 'installer-or-app' } else { 'other' }
                     $result.processMs = $created - $ClickMs
                     $result.status = 'updated-window-not-observed'
                     break

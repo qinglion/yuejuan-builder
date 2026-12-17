@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Run only on disposable GitHub Windows runners'
 }
+. ./qa/windows-restart/process-role.ps1
 $evidenceDir = Join-Path $PWD 'evidence'
 New-Item -ItemType Directory -Force $evidenceDir | Out-Null
 $summary = [ordered]@{ source = $OldVersion; target = $NewVersion; mode = $Mode; passed = $false }
@@ -79,15 +80,19 @@ try {
         $launcher = Join-Path $env:RUNNER_TEMP 'start-standard.ps1'
         $started = Join-Path $env:RUNNER_TEMP 'standard.json'
         @'
-param([string]$Output)
+param([string]$Output, [string]$Method)
 $ErrorActionPreference = 'Stop'
 $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($elevated) { throw 'Expected a standard-user process' }
 $reg = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -match 'QingClaw|青狮' }
-$app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe') -ArgumentList '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392' -PassThru
+$info = [Diagnostics.ProcessStartInfo]::new()
+$info.FileName = Join-Path $reg.InstallLocation '青狮龙虾.exe'
+$info.Arguments = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392'
+$info.UseShellExecute = $Method -eq 'shell'
+$app = [Diagnostics.Process]::Start($info)
 @{ processId = $app.Id; elevated = $elevated } | ConvertTo-Json | Set-Content $Output
 '@ | Set-Content $launcher -Encoding utf8BOM
-        & runas.exe /trustlevel:0x20000 "powershell.exe -NoProfile -File ""$launcher"" ""$started"""
+        & runas.exe /trustlevel:0x20000 "powershell.exe -NoProfile -File ""$launcher"" ""$started"" $env:QC_LAUNCH"
         if ($LASTEXITCODE -ne 0) { throw 'Standard-user launch failed' }
         for ($i = 0; $i -lt 150 -and !(Test-Path -LiteralPath $started); $i++) { Start-Sleep -Milliseconds 100 }
         $launch = Get-Content $started -Raw | ConvertFrom-Json
@@ -98,8 +103,8 @@ $app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe
         $oldApp = Start-Process -FilePath $env:QC_EXE -ArgumentList $debugFlags -PassThru
     }
     $null = $oldApp.Handle
+    $env:QC_OWNER = $oldApp.Id
     if ($env:QC_HELPER_MODE -in @('idle','busy','legacy')) {
-        $env:QC_OWNER = $oldApp.Id
         $env:QC_HELPER = Join-Path $prior.InstallLocation 'resources\app.asar.unpacked\dsh\node_modules\@deepseek-ai\dsh-cua-windows\native\bin\win-x64\dsh-cua-windows.exe'
         if ($env:QC_HELPER_MODE -eq 'legacy' -and $OldVersion -eq '0.2.3-alpha.4.1') {
             # The early alpha signed the container only. Compare the installed file with its authenticated payload.
@@ -164,6 +169,10 @@ $app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe
     $summary.inputStatus = $timing.status
     $summary.earlyExits = $timing.earlyExits.Count
     $summary.directParent = $timing.parentId -in $click.stage.stagePids
+    $summary.appAdmin = $click.stage.appAdmin
+    $summary.stageAdmin = $click.stage.stageAdmin
+    $summary.updatedAdmin = Get-ProcessAdminFlag $timing.processId
+    $summary.parentType = $timing.parentType
     if ($env:QC_HELPER) {
         $summary.helper = $click.helper.mode
         $summary.helperCalls = $click.helper.calls

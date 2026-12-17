@@ -58,6 +58,7 @@ function inspectHost() {
 function inspectStage() {
   const script = String.raw`
     $ErrorActionPreference = 'Stop'
+    . ./qa/windows-restart/process-role.ps1
     $folder = Split-Path -LiteralPath $env:QC_EXE
     $exe = [IO.Path]::GetFileName($env:QC_EXE)
     $prefix = [IO.Path]::GetFileName($folder) + '.new-'
@@ -67,7 +68,10 @@ function inspectStage() {
     $pids = @(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%/DSH_STAGE_V1%'" |
       Where-Object { $_.CommandLine -match '(?:^|\s)/DSH_STAGE_V1(?:\s|$)' } |
       Select-Object -ExpandProperty ProcessId)
+    $stageAdmin = if ($pids.Count -eq 1) { Get-ProcessAdminFlag $pids[0] }
     [ordered]@{
+      stageAdmin = $stageAdmin
+      appAdmin = Get-ProcessAdminFlag $env:QC_OWNER
       stagePids = $pids
       stageDirectories = $dirs.Count
       stageExecutables = $prepared.Count

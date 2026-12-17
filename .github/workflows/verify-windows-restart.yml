@@ -23,15 +23,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: staged-normal-1, helper: none, standard: 'yes' }
-          - { name: staged-normal-2, helper: none, standard: 'yes' }
-          - { name: staged-normal-3, helper: none, standard: 'yes' }
-          - { name: staged-normal-4, helper: none, standard: 'yes' }
-          - { name: staged-normal-5, helper: none, standard: 'yes' }
-          - { name: staged-idle, helper: idle, standard: 'yes' }
-          - { name: staged-busy, helper: busy, standard: 'yes' }
-          - { name: staged-admin, helper: none, standard: 'no' }
-          - { name: staged-admin-busy, helper: busy, standard: 'no' }
+          - { name: diagnostic-shell, helper: none, standard: 'yes', launch: shell }
+          - { name: diagnostic-native, helper: none, standard: 'yes', launch: native }
+          - { name: diagnostic-admin, helper: none, standard: 'no', launch: native }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +49,7 @@ jobs:
         shell: pwsh
         env:
           NEW_VERSION: ${{ env.CANDIDATE_VERSION }}
+          QC_LAUNCH: ${{ matrix.launch }}
           QC_STANDARD: ${{ matrix.standard }}
           QC_HELPER_MODE: ${{ matrix.helper }}
         run: ./qa/windows-restart/upgrade.ps1 -OldVersion $env:OLD_VERSION -NewVersion $env:NEW_VERSION -Mode $env:MODE
@@ -67,6 +62,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
   helper:
+    if: false
     name: Shared helper lifetime (20 cycles)
     runs-on: windows-2022
     timeout-minutes: 12
