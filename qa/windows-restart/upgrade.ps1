@@ -75,7 +75,7 @@ try {
         [Environment]::SetEnvironmentVariable($key, [Environment]::GetEnvironmentVariable($key), 'User')
     }
     $debugFlags = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392'
-    if ($env:QC_STANDARD -eq 'yes') {
+    if ($env:QC_LAUNCH -in @('medium','restricted')) {
         # Ask Windows to run this instance with standard-user rights on the same interactive desktop.
         $launcher = Join-Path $env:RUNNER_TEMP 'start-standard.ps1'
         $started = Join-Path $env:RUNNER_TEMP 'standard.json'
@@ -189,7 +189,16 @@ try {
         throw 'Post-install checks failed'
     }
     if ($click.staged -ne ($Mode -eq 'staged')) { throw 'Unexpected updater handoff path' }
+    if ($env:QC_LAUNCH -eq 'medium' -and ($summary.appAdmin -or $summary.appIntegrity -ne 8192)) {
+        throw 'Expected a non-administrator source application at medium integrity'
+    }
     if ($Mode -eq 'staged') {
+        if ($env:QC_LAUNCH -eq 'admin' -and (!$summary.appAdmin -or !$summary.stageAdmin -or $summary.stageIntegrity -lt 12288)) {
+            throw 'Expected an elevated installer'
+        }
+        if ($env:QC_LAUNCH -eq 'restricted' -and ($summary.appAdmin -or $summary.stageAdmin)) {
+            throw 'Expected disabled administrator membership'
+        }
         if ($env:QC_LAUNCH -eq 'medium') {
             if ($summary.appAdmin -or $summary.stageAdmin -or $summary.updatedAdmin -or
                 $summary.appIntegrity -ne 8192 -or $summary.stageIntegrity -ne 8192 -or $summary.updatedIntegrity -ne 8192) {

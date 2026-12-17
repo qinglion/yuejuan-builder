@@ -5,11 +5,17 @@
 ## 复测
 
 1. 通过 `build-qingclaw-windows.yml` 构建两个版本递增、同一渠道的签名包。使用 `deployment=production`、`channel=stable`、`publish=false`。在两份日志里分别核对客户端检出的 SHA 和跳过 OSS 的记录。
-2. 在验收工作流里填写 `OLD_RUN`、`OLD_VERSION`、`CANDIDATE_RUN` 和 `CANDIDATE_VERSION`。两个运行都要有未过期的安装包产物。把 helper 作业的 checkout 固定到经核对的候选客户端提交。
+2. 在验收工作流里填写 `OLD_RUN`、`OLD_VERSION`、`CANDIDATE_RUN` 和 `CANDIDATE_VERSION`。首次升级对照组使用 `FIRST_RUN` 和 `FIRST_VERSION` 指定尚未支持预解压的旧版。三个运行都要有未过期的安装包产物。把 helper 作业的 checkout 固定到经核对的候选客户端提交。
 3. 选择 `MODE`。旧端不支持预解压时用 `classic`，两端都支持时用 `staged`。按旧端能力选 helper 场景。仅最早的 alpha 使用无 Host 绑定的 `legacy` 场景。普通用户的预解压场景还会验证新进程的父 PID 属于已就绪的安装器。
 4. 推送验收分支。每组使用独立机器，在安装后只替换这台机器上的旧版更新源，指向本机回环地址。先校验安装包签名、发布方和 SHA-512，再从运行中的客户端触发更新并点击确认。新版启动后检查安装目录、注册表版本、签名、正式更新源和样本文件。辅助进程流量只读能力信息，输入框只写入并读回随机测试串，不发送消息。
 
 ## 读取结果
+
+GitHub 托管的 Windows 运行器默认使用管理员账号。单独使用 `runas /trustlevel:0x20000` 可以禁用管理员组，但安装器仍可能继承 High 完整性。验收记录应用、安装器、新进程各自的角色和完整性级别。
+
+- `medium` 只把临时启动器自身的权限降低到 Medium。预解压测试要求三个进程都在 Medium（8192）并验证安装器直接拉起了新进程。
+- `admin` 使用运行器默认账户，`restricted` 单独测试禁用管理员组的情形。High（12288）安装器必须通过桌面 Shell 启动应用。运行器的 Explorer 本身有管理员权限，这个场景不能验证真实用户桌面上的降权结果。
+- 这些测试不会更改系统 UAC、账号或客户端权限策略。
 
 下载每个作业的 `restart-*` 产物。工作流保留 7 天。调查失败时先看自动重启记录，单独的手动启动诊断不能让验收通过。
 
