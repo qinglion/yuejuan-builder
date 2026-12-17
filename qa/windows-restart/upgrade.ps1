@@ -115,6 +115,17 @@ $app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe
     }
     $clickPath = Join-Path $evidenceDir 'updater.json'
     $resultPath = Join-Path $evidenceDir 'relaunch.json'
+    if ($env:QC_BOOT_PROBE -in @('control','preload')) {
+        if ($OldVersion -ne $NewVersion) { throw 'Boot probes require a stationary feed' }
+        node ./qa/windows-restart/updater-ui.mjs $NewVersion $clickPath
+        if ($LASTEXITCODE -ne 0) { throw 'No usable startup sample' }
+        $boot = (Get-Content $clickPath -Raw | ConvertFrom-Json).boot
+        $summary.probe = $env:QC_BOOT_PROBE
+        $summary.handoffToComposerMs = $boot.marks.composer - $boot.marks.handoff
+        $summary.handoffToUncoveredMs = $boot.marks.uncovered - $boot.marks.handoff
+        $summary.passed = $true
+        return
+    }
     # The busy probe can outlive the old Host. Start observing immediately after the click.
     $driver = Start-Process node -ArgumentList @('./qa/windows-restart/updater-ui.mjs', $NewVersion, 'evidence/updater.json') -PassThru -NoNewWindow
     $deadline = [datetime]::UtcNow.AddMinutes(14)

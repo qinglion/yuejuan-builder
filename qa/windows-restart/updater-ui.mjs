@@ -92,7 +92,7 @@ function restart(version, click) {
 
 // Collect relative timestamps only. The original working app has a local
 // debugging port, but the automatically restarted app must be observed via UIA.
-function measureBoot() {
+function measureBoot(probe) {
   if (!window.__restartTiming) {
     const marks = {}
     const busy = []
@@ -111,9 +111,36 @@ function measureBoot() {
     }
     document.addEventListener('load', loadedScript, true)
     const mark = key => { marks[key] ??= Math.round(performance.now()) }
+    if (probe) {
+      // Both arms observe the same readiness promise. Only the experimental arm
+      // issues preload hints, and only for script rows owned by this app origin.
+      void window.dshDesktopBoot.ready().then(({ injections }) => {
+        mark('handoff')
+        const rows = injections.filter(row => row.kind === 'script-preload')
+        marks.hintCount = rows.length
+        if (probe !== 'preload') return
+        for (const row of rows) {
+          const url = new URL(row.src, location.href)
+          if (url.protocol !== 'dsh-app:' || url.hostname !== 'app') throw new Error('Unexpected origin')
+          const link = document.createElement('link')
+          link.rel = 'preload'
+          link.as = 'script'
+          link.href = url.href
+          document.head.append(link)
+        }
+        mark('preloaded')
+      }).catch(() => mark('probeError'))
+    }
     const take = () => {
       if (document.querySelector('[data-dsh-boot]')) mark('boot')
       if (document.getElementById('qingclaw-boot')) mark('brand')
+      const spinner = document.querySelector('[data-dsh-boot-spinner]')
+      if (spinner) {
+        const arc = Number.parseFloat(spinner.style.getPropertyValue('--dsh-boot-arc'))
+        if (arc >= 180) mark('halfActivated')
+        if (arc >= 285) mark('activated')
+      }
+      if (marks.boot && !document.querySelector('[data-dsh-boot]')) mark('mounted')
       const composer = document.querySelector('[data-composer-input][contenteditable="true"]')
       if (composer?.getClientRects().length) {
         mark('composer')
@@ -171,9 +198,15 @@ async function run() {
     if (!app) continue
     report.appMs ??= Date.now()
     if (!report.boot && Date.now() - report.appMs < 35000) {
-      report.boot = await evaluate(app, '(' + measureBoot + ')()').catch(() => null)
+      report.boot = await evaluate(app, '(' + measureBoot + ')(' + JSON.stringify(process.env.QC_BOOT_PROBE || '') + ')').catch(() => null)
       if (!report.boot) continue
       save()
+    }
+    if (process.env.QC_BOOT_PROBE) {
+      const marks = report.boot?.marks
+      if (!marks?.uncovered || !marks.handoff || !marks.hintCount || marks.probeError ||
+        (process.env.QC_BOOT_PROBE === 'preload' && !marks.preloaded)) throw new Error('Invalid boot probe')
+      return
     }
     const state = await evaluate(app, 'window.dshDesktop?.updates?.status()').catch(() => null)
     if (!state) continue
