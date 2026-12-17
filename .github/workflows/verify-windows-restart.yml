@@ -15,12 +15,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: baseline
+          - name: baseline-standard
             previous: 48302037041
             old: 0.2.3-alpha.4.1
             candidate: 49829185344
             version: 0.3.0-rc.2
             mode: classic
+            helper: none
+            standard: "yes"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +47,8 @@ jobs:
         env:
           OLD_VERSION: ${{ matrix.old }}
           NEW_VERSION: ${{ matrix.version }}
+          QC_STANDARD: ${{ matrix.standard }}
+          QC_HELPER_MODE: ${{ matrix.helper }}
           MODE: ${{ matrix.mode }}
         run: ./qa/windows-restart/upgrade.ps1 -OldVersion $env:OLD_VERSION -NewVersion $env:NEW_VERSION -Mode $env:MODE
       - name: Retain only timing and assertion results

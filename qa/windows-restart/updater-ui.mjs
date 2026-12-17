@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
+import { startHelper } from './helper.mjs'
 
 const [, , target, output] = process.argv
 if (!output || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(target)) {
@@ -79,6 +80,7 @@ async function run() {
     throw new Error('Disposable Windows runner required')
   }
   save()
+  let helper
   while (Date.now() < report.startMs + 13 * 60_000) {
     await wait(200)
     const pages = await fetch(origin + '/json/list', { signal: AbortSignal.timeout(1500) })
@@ -110,6 +112,11 @@ async function run() {
       throw new Error('Update failed')
     }
     if (state.version && state.version !== target) throw new Error('Unexpected candidate')
+    if (!helper && process.env.QC_HELPER) {
+      helper = await startHelper(process.env.QC_HELPER_MODE, process.env.QC_HELPER, process.env.QC_OWNER)
+      report.helper = helper.evidence
+      save()
+    }
     if (!report.openMs && ['idle', 'available', 'ready'].includes(state.phase)) {
       // The product IPC calls openUpdatePrompt(false), which downloads automatically.
       // Its promise resolves only after the restart prompt has been answered.
@@ -123,11 +130,14 @@ async function run() {
     if (!report.promptMs) continue
     report.stage = inspectStage()
     report.staged = report.stage.stagePids.length > 0 && report.stage.stageExecutables > 0
+    await helper?.atRestart()
     save()
     report.clickMs = await confirm(true)
     if (!Number.isSafeInteger(report.clickMs)) throw new Error('Confirmation disappeared')
     report.openToPromptMs = report.promptMs - report.openMs
     report.promptToClickMs = report.clickMs - report.promptMs
+    save()
+    await helper?.untilExit()
     save()
     return
   }
@@ -141,5 +151,5 @@ try {
   report.error = error.message?.match(/^[a-zA-Z ]{1,64}$/)?.[0] ?? 'Updater inspection failed'
   save()
   console.error(report.error, 'Last phase:', report.phase ?? 'unavailable')
-  process.exitCode = 1
+  process.exit(1)
 }

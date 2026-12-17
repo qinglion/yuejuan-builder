@@ -72,7 +72,36 @@ try {
     foreach ($key in 'OPENCLACKY_API_KEY','DSH_DESKTOP_UPDATE_JOURNAL_DIR') {
         [Environment]::SetEnvironmentVariable($key, [Environment]::GetEnvironmentVariable($key), 'User')
     }
-    $oldApp = Start-Process -FilePath $env:QC_EXE -ArgumentList '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392' -PassThru
+    $debugFlags = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392'
+    if ($env:QC_STANDARD -eq 'yes') {
+        # Ask Windows to run this instance with standard-user rights on the same interactive desktop.
+        $launcher = Join-Path $env:RUNNER_TEMP 'start-standard.ps1'
+        $started = Join-Path $env:RUNNER_TEMP 'standard.json'
+        @'
+param([string]$Output)
+$ErrorActionPreference = 'Stop'
+$elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($elevated) { throw 'Expected a standard-user process' }
+$reg = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -match 'QingClaw|青狮' }
+$app = Start-Process -FilePath (Join-Path $reg.InstallLocation '青狮龙虾.exe') -ArgumentList '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392' -PassThru
+@{ processId = $app.Id; elevated = $elevated } | ConvertTo-Json | Set-Content $Output
+'@ | Set-Content $launcher -Encoding utf8BOM
+        & runas.exe /trustlevel:0x20000 "powershell.exe -NoProfile -File ""$launcher"" ""$started"""
+        if ($LASTEXITCODE -ne 0) { throw 'Standard-user launch failed' }
+        for ($i = 0; $i -lt 150 -and !(Test-Path -LiteralPath $started); $i++) { Start-Sleep -Milliseconds 100 }
+        $launch = Get-Content $started -Raw | ConvertFrom-Json
+        $oldApp = Get-Process -Id $launch.processId
+        if ($oldApp.Path -ne $env:QC_EXE -or $launch.elevated) { throw 'Unexpected standard-user application' }
+        $summary.elevated = $launch.elevated
+    } else {
+        $oldApp = Start-Process -FilePath $env:QC_EXE -ArgumentList $debugFlags -PassThru
+    }
+    $null = $oldApp.Handle
+    if ($env:QC_HELPER_MODE -in @('idle','busy','legacy')) {
+        $env:QC_OWNER = $oldApp.Id
+        $env:QC_HELPER = Join-Path $prior.InstallLocation 'resources\app.asar.unpacked\dsh\node_modules\@deepseek-ai\dsh-cua-windows\native\bin\win-x64\dsh-cua-windows.exe'
+        if ((Publisher $env:QC_HELPER) -ne $before.publisher) { throw 'Unexpected helper publisher' }
+    }
     $clickPath = Join-Path $evidenceDir 'updater.json'
     $resultPath = Join-Path $evidenceDir 'relaunch.json'
     node ./qa/windows-restart/updater-ui.mjs $NewVersion $clickPath
@@ -87,6 +116,16 @@ try {
     $summary.windowMs = $timing.windowMs
     $summary.inputMs = $timing.inputMs
     $summary.inputStatus = $timing.status
+    $summary.directParent = $timing.parentId -in $click.stage.stagePids
+    if ($env:QC_HELPER) {
+        $summary.helper = $click.helper.mode
+        $summary.helperCalls = $click.helper.calls
+        $summary.helperExited = $null -eq (Get-Process -Id $click.helper.pid -ErrorAction SilentlyContinue)
+        if (!$summary.helperExited) { throw 'Previous helper still running' }
+        if ($env:QC_HELPER_MODE -eq 'busy' -and ($summary.helperCalls -lt 2 -or $click.helper.lastCallMs -lt $click.clickMs)) {
+            throw 'No active helper traffic during restart'
+        }
+    }
     $reg = Registration
     $summary.installed = $reg.DisplayVersion
     $summary.samePath = $reg.InstallLocation -eq $prior.InstallLocation
@@ -98,6 +137,9 @@ try {
         throw 'Post-install checks failed'
     }
     if ($click.staged -ne ($Mode -eq 'staged')) { throw 'Unexpected updater handoff path' }
+    if ($env:QC_STANDARD -eq 'yes' -and $Mode -eq 'staged' -and !$summary.directParent) {
+        throw 'Expected a direct launch by the running stage installer'
+    }
     $summary.passed = $true
     if (!$timing.inputVerified) { Write-Host "::warning::Input was not verified ($($timing.status)). Window timing is not input timing." }
 } finally {

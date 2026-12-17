@@ -26,10 +26,12 @@ try {
                 try {
                     $created = ([DateTimeOffset]$candidate.StartTime).ToUnixTimeMilliseconds()
                     if ($created -lt $ClickMs -or $candidate.Path -ne $Executable) { continue }
-                    $command = (Get-CimInstance Win32_Process -Filter "ProcessId=$($candidate.Id)" -OperationTimeoutSec 3).CommandLine
+                    $info = Get-CimInstance Win32_Process -Filter "ProcessId=$($candidate.Id)" -OperationTimeoutSec 3
+                    $command = $info.CommandLine
                     if ($command -notmatch '(?:^|\s)"?--updated"?(?:\s|$)' -or $command -match '\s"?--type=') { continue }
                     $main = $candidate
                     $result.processId = $main.Id
+                    $result.parentId = $info.ParentProcessId
                     $result.processMs = $created - $ClickMs
                     $result.status = 'updated-window-not-observed'
                     break
