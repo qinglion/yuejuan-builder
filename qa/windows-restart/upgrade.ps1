@@ -1,0 +1,114 @@
+param(
+    [Parameter(Mandatory)][string]$OldVersion,
+    [Parameter(Mandatory)][string]$NewVersion,
+    [ValidateSet('classic','staged')][string]$Mode
+)
+$ErrorActionPreference = 'Stop'
+if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'Run only on disposable GitHub Windows runners'
+}
+$evidenceDir = Join-Path $PWD 'evidence'
+New-Item -ItemType Directory -Force $evidenceDir | Out-Null
+$summary = [ordered]@{ source = $OldVersion; target = $NewVersion; mode = $Mode; passed = $false }
+function One($items, $label) {
+    $all = @($items | Where-Object { $_ })
+    if ($all.Count -ne 1) { throw "Expected one $label, found $($all.Count)" }
+    return $all[0]
+}
+function Publisher($file) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $file
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Shenzhen Qinglion Technology') {
+        throw "Unexpected publisher or signature ($($signature.Status))"
+    }
+    return $signature.SignerCertificate.Subject
+}
+function Check-Package($directory, $version) {
+    $file = (One (Get-ChildItem -LiteralPath $directory -Filter *.exe -File) 'installer').FullName
+    $feed = Get-Content -LiteralPath (Join-Path $directory stable.yml) -Raw
+    if ($feed -notmatch '(?m)^version:\s*([^\s]+)' -or $Matches[1] -cne $version) { throw 'Feed version mismatch' }
+    if ($feed -notmatch '(?m)^sha512:\s*([A-Za-z0-9+/=]+)') { throw 'Missing SHA512' }
+    $digest = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -Algorithm SHA512 -LiteralPath $file).Hash))
+    if ($digest -cne $Matches[1]) { throw 'SHA512 mismatch' }
+    if ($feed -match '(?im)^\s*(?:-\s*)?(?:url|path):\s*.*(?:https?:|[/\\])') { throw 'Unexpected nonlocal feed entry' }
+    return @{ file = $file; hash = $digest; publisher = Publisher $file }
+}
+function Registration {
+    $entries = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty |
+        Where-Object { $_.DisplayName -match '青狮|QingClaw' }
+    return One $entries 'QingClaw registration'
+}
+try {
+    $before = Check-Package old $OldVersion
+    $after = Check-Package candidate $NewVersion
+    if ($before.publisher -ne $after.publisher) { throw 'Unexpected publisher change' }
+    $summary.oldHash = $before.hash
+    $summary.newHash = $after.hash
+    $summary.elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $installer = Start-Process -FilePath $before.file -ArgumentList '/S' -PassThru
+    if (!$installer.WaitForExit(300000) -or $installer.ExitCode -ne 0) { throw "Initial install failed: $($installer.ExitCode)" }
+    $prior = Registration
+    if ($prior.DisplayVersion -ne $OldVersion) { throw "Unexpected installed version $($prior.DisplayVersion)" }
+    $env:QC_EXE = Join-Path $prior.InstallLocation '青狮龙虾.exe'
+    $configPath = Join-Path $prior.InstallLocation 'resources/app-update.yml'
+    $config = Get-Content -LiteralPath $configPath -Raw
+    $feedURL = 'https://d.qinglion.com/qingclaw/stable/desktop/win-x64/'
+    if (!$config.Contains($feedURL) -or (Publisher $env:QC_EXE) -ne $before.publisher) { throw 'Unexpected original application' }
+    $data = Join-Path $env:APPDATA 'QingClaw/dsh-home'
+    New-Item -ItemType Directory -Force $data | Out-Null
+    $marker = Join-Path $data 'upgrade-acceptance-marker.txt'
+    $nonce = [guid]::NewGuid().ToString()
+    Set-Content -LiteralPath $marker -Value $nonce -NoNewline
+    $url = 'http://127.0.0.1:18391/'
+    $server = Start-Process python -PassThru -WorkingDirectory (Split-Path -LiteralPath $after.file) -ArgumentList '-u -m http.server 18391 --bind 127.0.0.1' -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'feed-requests.log')
+    $deadline = [datetime]::UtcNow.AddSeconds(30)
+    while ($true) {
+        try { $null = Invoke-WebRequest ($url + 'stable.yml') -Method Head -TimeoutSec 2; break }
+        catch { if ([datetime]::UtcNow -gt $deadline) { throw }; Start-Sleep -Milliseconds 250 }
+    }
+    Set-Content -LiteralPath $configPath -Value ($config.Replace($feedURL, $url)) -Encoding utf8NoBOM -NoNewline
+    # The shell fallback starts the next app with the interactive user's environment.
+    $env:OPENCLACKY_API_KEY = 'offline-upgrade-test-only'
+    $env:DSH_DESKTOP_UPDATE_JOURNAL_DIR = Join-Path $env:RUNNER_TEMP 'update-journal'
+    foreach ($key in 'OPENCLACKY_API_KEY','DSH_DESKTOP_UPDATE_JOURNAL_DIR') {
+        [Environment]::SetEnvironmentVariable($key, [Environment]::GetEnvironmentVariable($key), 'User')
+    }
+    $oldApp = Start-Process -FilePath $env:QC_EXE -ArgumentList '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392' -PassThru
+    $clickPath = Join-Path $evidenceDir 'updater.json'
+    $resultPath = Join-Path $evidenceDir 'relaunch.json'
+    node ./qa/windows-restart/updater-ui.mjs $NewVersion $clickPath
+    if ($LASTEXITCODE -ne 0) { throw 'Application update prompt failed' }
+    $click = Get-Content $clickPath -Raw | ConvertFrom-Json
+    $summary.stageObserved = $click.staged
+    $summary.preparationMs = $click.openToPromptMs
+    & ./qa/windows-restart/observe.ps1 -Executable $env:QC_EXE -ClickMs $click.clickMs -OutputPath $resultPath
+    $timing = Get-Content $resultPath -Raw | ConvertFrom-Json
+    $summary.exitMs = if ($oldApp.HasExited) { ([DateTimeOffset]$oldApp.ExitTime).ToUnixTimeMilliseconds() - $click.clickMs }
+    $summary.processMs = $timing.processMs
+    $summary.windowMs = $timing.windowMs
+    $summary.inputMs = $timing.inputMs
+    $summary.inputStatus = $timing.status
+    $reg = Registration
+    $summary.installed = $reg.DisplayVersion
+    $summary.samePath = $reg.InstallLocation -eq $prior.InstallLocation
+    $summary.preserved = (Get-Content -LiteralPath $marker -Raw) -ceq $nonce
+    $summary.restoredFeed = (Get-Content -LiteralPath $configPath -Raw).Contains($feedURL)
+    $summary.signed = (Publisher $env:QC_EXE) -eq $after.publisher
+    $summary.alive = (Get-Process -Id $timing.processId).Path -eq $env:QC_EXE
+    if (!$oldApp.HasExited -or $reg.DisplayVersion -ne $NewVersion -or !$summary.samePath -or !$summary.preserved -or !$summary.signed -or !$summary.restoredFeed -or !$summary.alive) {
+        throw 'Post-install checks failed'
+    }
+    if ($click.staged -ne ($Mode -eq 'staged')) { throw 'Unexpected updater handoff path' }
+    $summary.passed = $true
+    if (!$timing.inputVerified) { Write-Host "::warning::Input was not verified ($($timing.status)). Window timing is not input timing." }
+} finally {
+    if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
+    if ($env:DSH_DESKTOP_UPDATE_JOURNAL_DIR -and (Test-Path $env:DSH_DESKTOP_UPDATE_JOURNAL_DIR)) {
+        $events = @(Get-ChildItem $env:DSH_DESKTOP_UPDATE_JOURNAL_DIR -Filter '*.jsonl' | ForEach-Object {
+            Get-Content -LiteralPath $_.FullName | Where-Object { $_ } | ConvertFrom-Json | Select-Object -Property @('time','version','event','phase','errorCode')
+        })
+        $events | ConvertTo-Json | Set-Content (Join-Path $evidenceDir 'milestones.json')
+        $ready = $events | Where-Object { $_.version -eq $NewVersion -and $_.event -eq 'workspace-ready' } | Select-Object -First 1
+        if ($ready -and $click.clickMs) { $summary.hostMarkerMs = ([DateTimeOffset]$ready.time).ToUnixTimeMilliseconds() - $click.clickMs }
+    }
+    $summary | ConvertTo-Json | Tee-Object -FilePath (Join-Path $evidenceDir 'summary.json')
+}

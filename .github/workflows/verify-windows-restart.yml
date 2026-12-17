@@ -1,0 +1,57 @@
+name: QingClaw signed Windows restart timings
+on:
+  push:
+    branches: [verify/windows-restart-1217]
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  upgrade:
+    runs-on: windows-2022
+    name: ${{ matrix.name }}
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: baseline
+            previous: 48302037041
+            old: 0.2.3-alpha.4.1
+            candidate: 49829185344
+            version: 0.3.0-rc.2
+            mode: classic
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-${{ matrix.old }}
+          run-id: ${{ matrix.previous }}
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-${{ matrix.version }}
+          run-id: ${{ matrix.candidate }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Exercise the installed application and verify automatic relaunch
+        shell: pwsh
+        env:
+          OLD_VERSION: ${{ matrix.old }}
+          NEW_VERSION: ${{ matrix.version }}
+          MODE: ${{ matrix.mode }}
+        run: ./qa/windows-restart/upgrade.ps1 -OldVersion $env:OLD_VERSION -NewVersion $env:NEW_VERSION -Mode $env:MODE
+      - name: Retain only timing and assertion results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restart-${{ matrix.name }}
+          path: evidence/*.json
+          retention-days: 7
+          if-no-files-found: warn
