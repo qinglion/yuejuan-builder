@@ -74,6 +74,8 @@ try {
     foreach ($key in 'OPENCLACKY_API_KEY','DSH_DESKTOP_UPDATE_JOURNAL_DIR','DSH_DESKTOP_DIAGNOSTIC_FILE') {
         [Environment]::SetEnvironmentVariable($key, [Environment]::GetEnvironmentVariable($key), 'User')
     }
+    # Complete PowerShell startup and UI Automation assembly loads before either stopwatch begins.
+    $inputObserver = & ./qa/windows-restart/start-input-observer.ps1
     $debugFlags = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=18392'
     if ($env:QC_LAUNCH -in @('medium','restricted')) {
         # Ask Windows to run this instance with standard-user rights on the same interactive desktop.
@@ -83,8 +85,15 @@ try {
         Get-Content -Raw ./qa/windows-restart/start-standard.ps1 | Set-Content $launcher -Encoding utf8BOM
         & runas.exe /trustlevel:0x20000 "powershell.exe -NoProfile -File ""$launcher"" ""$started"" $env:QC_LAUNCH"
         if ($LASTEXITCODE -ne 0) { throw 'Standard-user launch failed' }
-        for ($i = 0; $i -lt 150 -and !(Test-Path -LiteralPath $started); $i++) { Start-Sleep -Milliseconds 100 }
-        $launch = Get-Content $started -Raw | ConvertFrom-Json
+        $launch = $null
+        $deadline = [datetime]::UtcNow.AddSeconds(60)
+        while (!$launch -and [datetime]::UtcNow -lt $deadline) {
+            if (Test-Path -LiteralPath $started) {
+                try { $launch = Get-Content $started -Raw | ConvertFrom-Json } catch { $launch = $null }
+            }
+            if (!$launch) { Start-Sleep -Milliseconds 100 }
+        }
+        if (!$launch) { throw 'No standard-user launcher result within 60 seconds' }
         if ($launch.failureLine) { throw "Launcher failed in $($launch.failureFile) at line $($launch.failureLine) ($($launch.failureType))" }
         $oldApp = Get-Process -Id $launch.processId
         if ($env:QC_LAUNCH -eq 'medium' -and (Get-ProcessIntegrity $oldApp.Id) -ne 8192) { throw 'Original app was not at medium integrity' }
@@ -116,7 +125,7 @@ try {
         if ($OldVersion -ne $NewVersion) { throw 'Expected a stationary feed' }
         $startMs = ([DateTimeOffset]$oldApp.StartTime).ToUnixTimeMilliseconds()
         $driver = Start-Process node -ArgumentList @('./qa/windows-restart/updater-ui.mjs', $NewVersion, 'evidence/updater.json') -PassThru -NoNewWindow
-        & ./qa/windows-restart/observe.ps1 -Executable $env:QC_EXE -ClickMs $startMs -ProbeProcessId $oldApp.Id -OutputPath $resultPath
+        & ./qa/windows-restart/observe.ps1 -Executable $env:QC_EXE -ClickMs $startMs -ProbeProcessId $oldApp.Id -OutputPath $resultPath -Worker $inputObserver
         if (!$driver.WaitForExit(40000) -or $driver.ExitCode -ne 0) { throw 'Cannot measure renderer phases' }
         $boot = (Get-Content $clickPath -Raw | ConvertFrom-Json).boot
         $timing = Get-Content $resultPath -Raw | ConvertFrom-Json
@@ -168,7 +177,7 @@ try {
     }
     $summary.stageObserved = $click.staged
     $summary.preparationMs = $click.openToPromptMs
-    & ./qa/windows-restart/observe.ps1 -Executable $env:QC_EXE -ClickMs $click.clickMs -OutputPath $resultPath
+    & ./qa/windows-restart/observe.ps1 -Executable $env:QC_EXE -ClickMs $click.clickMs -OutputPath $resultPath -Worker $inputObserver
     if (!$driver.WaitForExit(5000) -or $driver.ExitCode -ne 0) { throw 'Update driver did not finish' }
     $click = Get-Content $clickPath -Raw | ConvertFrom-Json
     $timing = Get-Content $resultPath -Raw | ConvertFrom-Json
@@ -232,6 +241,10 @@ try {
     if (!$timing.inputVerified) { throw "Input was not verified ($($timing.status))" }
     $summary.passed = $true
 } finally {
+    if ($inputObserver) {
+        if (!$inputObserver.HasExited) { Stop-Process -Id $inputObserver.Id -ErrorAction SilentlyContinue }
+        $inputObserver.Dispose()
+    }
     if ($driver -and !$driver.HasExited) { Stop-Process -Id $driver.Id -ErrorAction SilentlyContinue }
     if ($click.clickMs -and !$summary.passed) {
         $summary.observedVersion = (Registration).DisplayVersion
