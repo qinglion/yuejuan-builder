@@ -25,18 +25,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4, 5]
+        # Follow up the five standard-user upgrades in run 50068404616.
+        sample: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
         scenario:
-          - { name: startup-base, source: BASE, target: BASE }
-          - { name: startup-new, source: CANDIDATE, target: CANDIDATE }
           - { name: upgrade-base, source: PREVIOUS, target: BASE }
           - { name: upgrade-new, source: BASE, target: CANDIDATE }
-        include:
-          - { scenario: { name: rc2-first, source: FIRST, target: CANDIDATE }, sample: 1 }
-          - { scenario: { name: staged-idle, source: BASE, target: CANDIDATE, helper: idle }, sample: 1 }
-          - { scenario: { name: staged-busy, source: BASE, target: CANDIDATE, helper: busy }, sample: 1 }
-          - { scenario: { name: staged-admin, source: BASE, target: CANDIDATE, launch: admin }, sample: 1 }
-          - { scenario: { name: staged-restricted, source: BASE, target: CANDIDATE, launch: restricted }, sample: 1 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,8 +57,8 @@ jobs:
           MODE: ${{ matrix.scenario.source == 'FIRST' && 'classic' || 'staged' }}
           NEW_VERSION: ${{ env[format('{0}_VERSION', matrix.scenario.target)] }}
           QC_BOOT_PROBE: ${{ matrix.scenario.source == matrix.scenario.target && 'timeline' || '' }}
-          QC_LAUNCH: ${{ matrix.scenario.launch || 'medium' }}
-          QC_HELPER_MODE: ${{ matrix.scenario.helper || 'none' }}
+          QC_LAUNCH: medium
+          QC_HELPER_MODE: none
         run: ./qa/windows-restart/upgrade.ps1 -OldVersion $env:OLD_VERSION -NewVersion $env:NEW_VERSION -Mode $env:MODE
       - name: Retain only timing and assertion results
         if: always()
