@@ -6,31 +6,37 @@ permissions:
   contents: read
   actions: read
 
-# Only use artifacts from the signed Windows workflow. Both production builds used publish=false.
+# Pin the signed Windows artifacts. Only the public RC2 used publish=true.
 env:
   FIRST_RUN: '49829185344'
   FIRST_VERSION: '0.3.0-rc.2'
-  OLD_RUN: '50023361236'
-  OLD_VERSION: '0.3.0-rc.2.20261217.4'
-  CANDIDATE_RUN: '50023361236'
-  CANDIDATE_VERSION: '0.3.0-rc.2.20261217.4'
-  MODE: staged
-  QC_BOOT_PROBE: timeline
+  PREVIOUS_RUN: '50022719204'
+  PREVIOUS_VERSION: '0.3.0-rc.2.20261217.3'
+  BASE_RUN: '50023361236'
+  BASE_VERSION: '0.3.0-rc.2.20261217.4'
+  CANDIDATE_RUN: '50062031089'
+  CANDIDATE_VERSION: '0.3.0-rc.2.20261217.5'
 
 jobs:
   upgrade:
     runs-on: windows-2022
-    name: ${{ matrix.name }}
+    name: ${{ matrix.scenario.name }}-${{ matrix.sample }}
     timeout-minutes: 24
     strategy:
       fail-fast: false
       matrix:
+        sample: [1, 2, 3, 4, 5]
+        scenario:
+          - { name: startup-base, source: BASE, target: BASE }
+          - { name: startup-new, source: CANDIDATE, target: CANDIDATE }
+          - { name: upgrade-base, source: PREVIOUS, target: BASE }
+          - { name: upgrade-new, source: BASE, target: CANDIDATE }
         include:
-          - { name: startup-1, helper: none, launch: medium, first: false }
-          - { name: startup-2, helper: none, launch: medium, first: false }
-          - { name: startup-3, helper: none, launch: medium, first: false }
-          - { name: startup-4, helper: none, launch: medium, first: false }
-          - { name: startup-5, helper: none, launch: medium, first: false }
+          - { scenario: { name: rc2-first, source: FIRST, target: CANDIDATE }, sample: 1 }
+          - { scenario: { name: staged-idle, source: BASE, target: CANDIDATE, helper: idle }, sample: 1 }
+          - { scenario: { name: staged-busy, source: BASE, target: CANDIDATE, helper: busy }, sample: 1 }
+          - { scenario: { name: staged-admin, source: BASE, target: CANDIDATE, launch: admin }, sample: 1 }
+          - { scenario: { name: staged-restricted, source: BASE, target: CANDIDATE, launch: restricted }, sample: 1 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,35 +46,36 @@ jobs:
           node-version: '24.22.3'
       - uses: actions/download-artifact@v4
         with:
-          name: qingclaw-windows-${{ matrix.first && env.FIRST_VERSION || env.OLD_VERSION }}
-          run-id: ${{ matrix.first && env.FIRST_RUN || env.OLD_RUN }}
+          name: qingclaw-windows-${{ env[format('{0}_VERSION', matrix.scenario.source)] }}
+          run-id: ${{ env[format('{0}_RUN', matrix.scenario.source)] }}
           github-token: ${{ github.token }}
           path: old
       - uses: actions/download-artifact@v4
+        if: matrix.scenario.source != matrix.scenario.target
         with:
-          name: qingclaw-windows-${{ env.CANDIDATE_VERSION }}
-          run-id: ${{ env.CANDIDATE_RUN }}
+          name: qingclaw-windows-${{ env[format('{0}_VERSION', matrix.scenario.target)] }}
+          run-id: ${{ env[format('{0}_RUN', matrix.scenario.target)] }}
           github-token: ${{ github.token }}
           path: candidate
-      - name: Measure startup through input with synchronized DOM and UI Automation clocks
+      - name: Measure first launch or automatic restart through verified input
         shell: pwsh
         env:
-          OLD_VERSION: ${{ matrix.first && env.FIRST_VERSION || env.OLD_VERSION }}
-          MODE: ${{ matrix.first && 'classic' || env.MODE }}
-          NEW_VERSION: ${{ env.CANDIDATE_VERSION }}
-          QC_LAUNCH: ${{ matrix.launch }}
-          QC_HELPER_MODE: ${{ matrix.helper }}
+          OLD_VERSION: ${{ env[format('{0}_VERSION', matrix.scenario.source)] }}
+          MODE: ${{ matrix.scenario.source == 'FIRST' && 'classic' || 'staged' }}
+          NEW_VERSION: ${{ env[format('{0}_VERSION', matrix.scenario.target)] }}
+          QC_BOOT_PROBE: ${{ matrix.scenario.source == matrix.scenario.target && 'timeline' || '' }}
+          QC_LAUNCH: ${{ matrix.scenario.launch || 'medium' }}
+          QC_HELPER_MODE: ${{ matrix.scenario.helper || 'none' }}
         run: ./qa/windows-restart/upgrade.ps1 -OldVersion $env:OLD_VERSION -NewVersion $env:NEW_VERSION -Mode $env:MODE
       - name: Retain only timing and assertion results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: restart-${{ matrix.name }}
+          name: restart-${{ matrix.scenario.name }}-${{ matrix.sample }}
           path: evidence/*.json
           retention-days: 7
           if-no-files-found: warn
   helper:
-    if: false
     name: Shared helper lifetime (20 cycles)
     runs-on: windows-2022
     timeout-minutes: 12
@@ -77,7 +84,7 @@ jobs:
         with:
           persist-credentials: false
           repository: qinglion/qingclaw-dsh
-          ref: 405801d23bab9a602f6f0054bf29ad563ecb5faa
+          ref: f73bc2029a17e0c5631dabef2e81ddd7ab80df90
           sparse-checkout: packages/computer-use/cua-windows/tests
           path: client
       - uses: actions/setup-node@v4

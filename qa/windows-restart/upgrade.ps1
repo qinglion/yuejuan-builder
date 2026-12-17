@@ -40,7 +40,7 @@ function Registration {
 }
 try {
     $before = Check-Package old $OldVersion
-    $after = Check-Package candidate $NewVersion
+    $after = if ($env:QC_BOOT_PROBE -eq 'timeline' -and $OldVersion -eq $NewVersion) { $before } else { Check-Package candidate $NewVersion }
     if ($before.publisher -ne $after.publisher) { throw 'Unexpected publisher change' }
     $summary.oldHash = $before.hash
     $summary.newHash = $after.hash
@@ -125,6 +125,9 @@ try {
         $summary.windowMs = $timing.windowMs
         $summary.inputMs = $timing.inputMs
         $summary.domMs = $boot.originMs + $boot.marks.uncovered - $startMs
+        $documents = [Environment]::GetFolderPath('MyDocuments')
+        $summary.defaultWorkspace = Test-Path -LiteralPath (Join-Path $documents 'qingclaw\default-workspace') -PathType Container
+        if (!$summary.defaultWorkspace) { throw 'Expected the first workspace under Windows Documents' }
         $summary.passed = $true
         return
     }
