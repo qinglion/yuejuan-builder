@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][long]$ClickMs,
-    [Parameter(Mandatory)][string]$OutputPath
+    [Parameter(Mandatory)][string]$OutputPath,
+    [int]$ProbeProcessId = 0
 )
 $ErrorActionPreference = 'Stop'
 $result = [ordered]@{
@@ -30,7 +31,9 @@ try {
                     if ($created -lt $ClickMs -or $candidate.Path -ne $Executable) { continue }
                     $info = Get-CimInstance Win32_Process -Filter "ProcessId=$($candidate.Id)" -OperationTimeoutSec 3
                     $command = $info.CommandLine
-                    if ($command -notmatch '(?:^|\s)"?--updated"?(?:\s|$)' -or $command -match '\s"?--type=') { continue }
+                    if ($ProbeProcessId) {
+                        if ($candidate.Id -ne $ProbeProcessId -or $env:QC_BOOT_PROBE -ne 'timeline') { continue }
+                    } elseif ($command -notmatch '(?:^|\s)"?--updated"?(?:\s|$)' -or $command -match '\s"?--type=') { continue }
                     # Retain a handle before a fast exit so ExitCode remains available.
                     $null = $candidate.Handle
                     $main = $candidate
@@ -72,8 +75,10 @@ $observeInput = {
     param([int]$AppId, [long]$Deadline)
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
+    $observing = 0
+    $typing = 0
     function Report([string]$Status) {
-        [Console]::WriteLine("$Status $([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())")
+        [Console]::WriteLine("$Status $([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) $observing $typing")
     }
     try {
         Add-Type -AssemblyName @('UIAutomationClient', 'UIAutomationTypes', 'System.Windows.Forms')
@@ -101,6 +106,7 @@ public static extern System.IntPtr GetForegroundWindow();
         }
     } catch { Report 'uia-unavailable'; return }
 
+    $observing = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $reason = 'composer-not-observed'
     $typed = $false
     while ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $Deadline) {
@@ -132,6 +138,7 @@ public static extern System.IntPtr GetForegroundWindow();
                     }
                     # Only alphanumerics, no submit key, clipboard use or existing draft replacement.
                     $typed = $true
+                    $typing = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
                     $reason = 'marker-not-read-back'
                     [System.Windows.Forms.SendKeys]::SendWait($marker)
                     if ((Read-Editor $edit) -ceq $marker) { Report 'verified'; return }
@@ -168,11 +175,13 @@ try {
     if (!$worker.WaitForExit($remaining)) {
         $worker.Kill()
         $result.status = 'uia-timeout'
-    } elseif ($output.GetAwaiter().GetResult().Trim() -match '^([a-z-]+) (\d+)$') {
+    } elseif ($output.GetAwaiter().GetResult().Trim() -match '^([a-z-]+) (\d+) (\d+) (\d+)$') {
         $result.status = $Matches[1]
         if ($result.status -eq 'verified') {
             $result.inputVerified = $true
             $result.inputMs = [long]$Matches[2] - $ClickMs
+            $result.observerReadyMs = [long]$Matches[3] - $ClickMs
+            $result.typingMs = [long]$Matches[4] - $ClickMs
         }
     } else { $result.status = 'uia-no-result' }
 } catch { $result.status = 'uia-worker-unavailable' }

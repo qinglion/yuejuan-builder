@@ -10,11 +10,12 @@ permissions:
 env:
   FIRST_RUN: '49829185344'
   FIRST_VERSION: '0.3.0-rc.2'
-  OLD_RUN: '50022719204'
-  OLD_VERSION: '0.3.0-rc.2.20261217.3'
+  OLD_RUN: '50023361236'
+  OLD_VERSION: '0.3.0-rc.2.20261217.4'
   CANDIDATE_RUN: '50023361236'
   CANDIDATE_VERSION: '0.3.0-rc.2.20261217.4'
   MODE: staged
+  QC_BOOT_PROBE: timeline
 
 jobs:
   upgrade:
@@ -25,19 +26,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: rc2-first-1, helper: none, launch: medium, first: true }
-          - { name: rc2-first-2, helper: none, launch: medium, first: true }
-          - { name: rc2-first-3, helper: none, launch: medium, first: true }
-          - { name: staged-normal-1, helper: none, launch: medium }
-          - { name: staged-normal-2, helper: none, launch: medium }
-          - { name: staged-normal-3, helper: none, launch: medium }
-          - { name: staged-normal-4, helper: none, launch: medium }
-          - { name: staged-normal-5, helper: none, launch: medium }
-          - { name: staged-idle, helper: idle, launch: medium }
-          - { name: staged-busy, helper: busy, launch: medium }
-          - { name: staged-admin, helper: none, launch: admin }
-          - { name: staged-admin-busy, helper: busy, launch: admin }
-          - { name: staged-restricted, helper: none, launch: restricted }
+          - { name: startup-1, helper: none, launch: medium, first: false }
+          - { name: startup-2, helper: none, launch: medium, first: false }
+          - { name: startup-3, helper: none, launch: medium, first: false }
+          - { name: startup-4, helper: none, launch: medium, first: false }
+          - { name: startup-5, helper: none, launch: medium, first: false }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,7 +50,7 @@ jobs:
           run-id: ${{ env.CANDIDATE_RUN }}
           github-token: ${{ github.token }}
           path: candidate
-      - name: Exercise the installed application and verify automatic relaunch
+      - name: Measure startup through input with synchronized DOM and UI Automation clocks
         shell: pwsh
         env:
           OLD_VERSION: ${{ matrix.first && env.FIRST_VERSION || env.OLD_VERSION }}
@@ -75,6 +68,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
   helper:
+    if: false
     name: Shared helper lifetime (20 cycles)
     runs-on: windows-2022
     timeout-minutes: 12

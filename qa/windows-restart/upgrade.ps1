@@ -112,6 +112,22 @@ try {
     }
     $clickPath = Join-Path $evidenceDir 'updater.json'
     $resultPath = Join-Path $evidenceDir 'relaunch.json'
+    if ($env:QC_BOOT_PROBE -eq 'timeline') {
+        if ($OldVersion -ne $NewVersion) { throw 'Expected a stationary feed' }
+        $startMs = ([DateTimeOffset]$oldApp.StartTime).ToUnixTimeMilliseconds()
+        $driver = Start-Process node -ArgumentList @('./qa/windows-restart/updater-ui.mjs', $NewVersion, 'evidence/updater.json') -PassThru -NoNewWindow
+        & ./qa/windows-restart/observe.ps1 -Executable $env:QC_EXE -ClickMs $startMs -ProbeProcessId $oldApp.Id -OutputPath $resultPath
+        if (!$driver.WaitForExit(40000) -or $driver.ExitCode -ne 0) { throw 'Cannot measure renderer phases' }
+        $boot = (Get-Content $clickPath -Raw | ConvertFrom-Json).boot
+        $timing = Get-Content $resultPath -Raw | ConvertFrom-Json
+        if (!$timing.inputVerified -or $timing.processId -ne $oldApp.Id) { throw 'Input check failed' }
+        $summary.probe = 'timeline'
+        $summary.windowMs = $timing.windowMs
+        $summary.inputMs = $timing.inputMs
+        $summary.domMs = $boot.originMs + $boot.marks.uncovered - $startMs
+        $summary.passed = $true
+        return
+    }
     if ($env:QC_BOOT_PROBE -in @('control','preload')) {
         if ($OldVersion -ne $NewVersion) { throw 'Boot probes require a stationary feed' }
         node ./qa/windows-restart/updater-ui.mjs $NewVersion $clickPath

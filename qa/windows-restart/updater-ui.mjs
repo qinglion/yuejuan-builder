@@ -103,9 +103,13 @@ function measureBoot(probe) {
   if (!window.__restartTiming) {
     const marks = {}
     const busy = []
+    const spans = []
     performance.setResourceTimingBufferSize(2500)
     const tasks = new PerformanceObserver(list => {
-      for (const task of list.getEntries()) busy.push(Math.round(task.duration))
+      for (const task of list.getEntries()) {
+        busy.push(Math.round(task.duration))
+        if (spans.length < 50) spans.push([Math.round(task.startTime), Math.round(task.duration)])
+      }
     })
     tasks.observe({ type: 'longtask', buffered: true })
     // The app's custom scheme can omit PerformanceResourceTiming entries.
@@ -158,7 +162,7 @@ function measureBoot(probe) {
     mark('observed')
     const observer = new MutationObserver(take)
     observer.observe(document.body, { childList: true, subtree: true })
-    window.__restartTiming = { marks, busy, take, observer, loaded, loadedScript, tasks }
+    window.__restartTiming = { marks, busy, take, observer, loaded, loadedScript, tasks, spans }
   }
   const { marks, busy, take, observer, loaded, loadedScript, tasks } = window.__restartTiming
   take()
@@ -177,7 +181,9 @@ function measureBoot(probe) {
       lastLoaded: completions.length ? Math.max(...completions) : null,
       resources: entries.length, bytes: entries.reduce((n, e) => n + e.decodedBodySize, 0) }
   }
-  return { marks, bootstrap: stats('bootstrap'), application: stats('application'), scriptCount: loaded.size,
+  return { marks, originMs: Math.round(performance.timeOrigin),
+    scriptLoadTimes: Array.from(loaded.values()).slice(0, 50), taskTimes: window.__restartTiming.spans,
+    bootstrap: stats('bootstrap'), application: stats('application'), scriptCount: loaded.size,
     longTaskCount: busy.length, longestTaskMs: Math.max(0, ...busy), longTaskTotalMs: busy.reduce((x, y) => x + y, 0) }
 }
 
