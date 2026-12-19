@@ -121,8 +121,6 @@ jobs:
       QINGCLAW_TARGET: ${{ matrix.target }}
       DSH_PACKAGING_PRESET: ${{ inputs.deployment }}
       DSH_DESKTOP_UPDATE_CHANNEL: ${{ inputs.channel }}
-      ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-      ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
     steps:
       - name: Checkout builder
         uses: actions/checkout@v4
