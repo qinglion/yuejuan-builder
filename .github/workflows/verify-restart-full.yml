@@ -15,12 +15,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [original, integration, parent, uninstall]
+        scenario: [original, integration, uninstall]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           repository: qinglion/qingclaw-dsh
-          ref: ${{ matrix.scenario == 'parent' && '68cbd669ea90f04647ea98dba9e2e027f564f0fd' || matrix.scenario == 'integration' && 'cb5947ee95f9d89a8f27aa0f1c26f2227b410c72' || '693dafe49921834bea052d6c290e74c262e5da77' }}
+          ref: ${{ matrix.scenario == 'integration' && 'cb5947ee95f9d89a8f27aa0f1c26f2227b410c72' || '693dafe49921834bea052d6c290e74c262e5da77' }}
           persist-credentials: false
       - name: Identify source and enable symlinks
         shell: pwsh
@@ -49,17 +49,21 @@ jobs:
       - name: Immutable install
         shell: pwsh
         run: pnpm install --frozen-lockfile --package-import-method=copy
-      - name: Show the cleanup fixture path on the parent commit
-        if: matrix.scenario == 'parent'
+      - name: Prepare Windows PowerShell modules and the short-name test volume
         shell: pwsh
         run: |
-          $file = 'apps/desktop/tests/windows-uninstall-data.cpp'
-          $source = Get-Content $file -Raw
-          $probe = 'if (file == INVALID_HANDLE_VALUE) { DWORD reason = GetLastError(); fwprintf(stderr, L"CreateFileW failed %lu at %ls\n", reason, path.c_str()); }'
-          $source.Replace('#include <cassert>', "#include <cassert>" + [Environment]::NewLine + '#include <cstdio>').Replace('assert(file != INVALID_HANDLE_VALUE);', $probe + ' assert(file != INVALID_HANDLE_VALUE);') | Set-Content $file -Encoding utf8
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File apps/desktop/scripts/prepare-windows-installer.ps1 -OutputDirectory "$env:RUNNER_TEMP\native" -TestProgress
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          "PSModulePath=$env:PSModulePath" >> $env:GITHUB_ENV
+          powershell.exe -NoProfile -Command "Get-Command Get-FileHash -ErrorAction Stop"
+          if ($LASTEXITCODE) { throw 'Missing Windows PowerShell Utility module' }
+          if ('${{ matrix.scenario }}' -eq 'uninstall') {
+            $volume = Split-Path -Qualifier $env:GITHUB_WORKSPACE
+            fsutil.exe 8dot3name query $volume
+            fsutil.exe 8dot3name set $volume 0
+            if ($LASTEXITCODE) { throw 'Short file names not available' }
+            fsutil.exe 8dot3name query $volume
+          }
       - name: Use an ordinary file name in the cleanup test only
-        if: matrix.scenario != 'parent'
         shell: pwsh
         run: |
           $file = 'apps/desktop/tests/windows-uninstall-data.cpp'
@@ -77,29 +81,12 @@ jobs:
       - name: Run complete native installer and restart fixtures
         if: matrix.scenario == 'integration' || matrix.scenario == 'original'
         shell: pwsh
-        run: node apps/desktop/scripts/test-windows-installer.mjs
-      - name: Observe an unmarked window beyond the 45 second grace period
-        if: "!cancelled() && matrix.scenario == 'original'"
-        shell: pwsh
         run: |
-          $owner = Get-ChildItem apps/desktop/.desktop-build/installer-tests -Recurse -Filter restart-status-owner.exe | Select-Object -First 1
-          if (!$owner) { throw 'Missing compiled owner' }
-          $src = Get-Content apps/desktop/tests/windows-restart-status.ps1 -Raw
-          $point = "Assert-RestartPending " + '$handle' + " 'unmarked auxiliary window' " + '$false $true $false'
-          if (!$src.Contains($point)) { throw 'Unexpected fixture' }
-          $probe = @'
-          $clock = [Diagnostics.Stopwatch]::StartNew()
-          while ($clock.Elapsed.TotalSeconds -lt 50 -and !$owner.HasExited -and !$window.HasExited -and !$target.HasExited) {
-              Start-Sleep -Milliseconds 200
-          }
-          Write-Host "elapsedMs=$($clock.ElapsedMilliseconds) ownerExited=$($owner.HasExited) bannerExited=$($window.HasExited) appExited=$($target.HasExited) primary=$([InstallerCapture]::GetProp($handle, $primary)) visible=$([InstallerCapture]::IsWindowVisible($handle))"
-          if (!$window.HasExited) { Write-Host "banner text $([InstallerCapture]::VisibleText($window.Id))" }
-          '@
-          $src.Replace($point, ($point + [Environment]::NewLine + $probe)) | Set-Content apps/desktop/tests/observe-restart.ps1 -Encoding utf8BOM
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File apps/desktop/tests/observe-restart.ps1 -OwnerExe $owner.FullName
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Write-Host 'Handoff completed after restoring a marked primary window.'
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          node apps/desktop/scripts/test-windows-installer.mjs
       - name: Exercise native uninstall and upgrade data handling
         if: matrix.scenario == 'uninstall'
         shell: pwsh
-        run: node apps/desktop/scripts/test-windows-installer.mjs --uninstall-only
+        run: |
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          node apps/desktop/scripts/test-windows-installer.mjs --uninstall-only
