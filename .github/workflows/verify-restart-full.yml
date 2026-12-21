@@ -1,4 +1,4 @@
-name: Recheck Markdown timing and hot reload on the parent
+name: Check all uninstall cases with the Windows file picker
 on:
   push:
     branches: [verify/full-restart-693dafe499]
@@ -8,145 +8,91 @@ env:
   DSH_TELEMETRY_DISABLED: '1'
   PRIMARY_NODE_VERSION: '^24.22.3'
 jobs:
-  controls:
-    name: Windows comparison / ${{ matrix.ref }}
-    runs-on: windows-2025
-    timeout-minutes: 25
+  installer:
+    name: Uninstall / ${{ matrix.languages }}
+    runs-on: windows-2022
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        ref: [68cbd669ea90f04647ea98dba9e2e027f564f0fd, 693dafe49921834bea052d6c290e74c262e5da77]
+        languages: ['en_US,zh_CN', 'ja_JP,de_DE', 'es_ES,fr_FR', 'pt_BR,ru_RU']
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           repository: qinglion/qingclaw-dsh
-          ref: ${{ matrix.ref }}
+          ref: 693dafe49921834bea052d6c290e74c262e5da77
           persist-credentials: false
-      - name: Enable Developer Mode (symlink support)
+      - name: Identify source and enable symlinks
         shell: pwsh
-        run: >-
-          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
-          /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
+        run: |
+          git rev-parse HEAD
+          git config core.autocrlf false
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
       - uses: pnpm/action-setup@v5.0.0
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
-      - name: Install (immutable)
+      - name: Immutable install
         shell: pwsh
-        # See 2026-08-30-windows-refs-store-block-clone-install for the
-        # ReFS block-clone rationale; detect the workspace filesystem and
-        # pass --package-import-method=clone only on ReFS.
-        run: >-
-          $drive = (Split-Path -Qualifier $env:GITHUB_WORKSPACE).TrimEnd(':');
-          $fs = (Get-Volume -DriveLetter $drive).FileSystem;
-          if ($fs -eq 'ReFS') {
-            corepack pnpm install --frozen-lockfile --package-import-method=clone
-          } else {
-            pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --package-import-method=copy
+      - name: Prepare Windows PowerShell modules and the short-name test volume
+        shell: pwsh
+        run: |
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          "PSModulePath=$env:PSModulePath" >> $env:GITHUB_ENV
+          powershell.exe -NoProfile -Command "Get-Command Get-FileHash -ErrorAction Stop"
+          if ($LASTEXITCODE) { throw 'Missing Windows PowerShell Utility module' }
+          if ($env:GITHUB_WORKSPACE) {
+            $volume = Split-Path -Qualifier $env:GITHUB_WORKSPACE
+            fsutil.exe 8dot3name query $volume
+            fsutil.exe 8dot3name set $volume 0
+            if ($LASTEXITCODE) { throw 'Short file names not available' }
+            fsutil.exe 8dot3name query $volume
           }
-      # No build before coverage, matching the Linux lane: workspace imports
-      # resolve to src through the tsconfig paths map, and the lib-consuming
-      # suites (webworker-packer image-loadable, webworker-runtime
-      # transform-corpus, client ui-trajectory client-bundle) self-skip on
-      # unbuilt checkouts.
-      - name: Run tests in standard Windows account
+      - name: Use an ordinary file name in the cleanup test only
+        shell: pwsh
+        run: |
+          $file = 'apps/desktop/tests/windows-uninstall-data.cpp'
+          $source = Get-Content $file -Raw
+          if (!$source.Contains('aux.log')) { throw 'Unexpected cleanup test source' }
+          $source.Replace('aux.log','auxiliary.log') | Set-Content $file -Encoding utf8 -NoNewline
+          git diff -- $file
+      - name: Locate the filename edit by its expected initial value
+        shell: pwsh
+        run: |
+          $ui = 'apps/desktop/tests/windows-installer-ui.ps1'
+          $src = Get-Content $ui -Raw -Encoding utf8
+          $find = 'if (kind.ToString() == name) result = child;'
+          if (!$src.Contains($find)) { throw 'No picker locator' }
+          $src.Replace($find, 'if (kind.ToString() == name && (name != "Edit" || ControlText(child) == "DeepSeek-Harness-uninstall-report.txt")) result = child;') | Set-Content $ui -Encoding utf8BOM
+          $test = 'apps/desktop/tests/windows-uninstall-smoke.ps1'
+          $src = Get-Content $test -Raw -Encoding utf8
+          $old = '$homePath = Join-Path $OutputDirectory ''Harness Home'''
+          if (!$src.Contains($old)) { throw 'No home fixture' }
+          $src = $src.Replace($old, '$homePath = Join-Path $env:USERPROFILE ("Harness Home " + $RegistryKey)')
+          $target = '$filename = [InstallerCapture]::FindClass($picker, ''Edit'')'
+          if (!$src.Contains($target)) { throw 'No filename locator' }
+          $wait = @'
+                          do {
+                              $filename = [InstallerCapture]::FindClass($picker, 'Edit')
+                              if ($timer.Elapsed.TotalSeconds -gt 20) {
+                                  throw "Missing file name field. $([InstallerCapture]::VisibleText($process.Id))"
+                              }
+                              Start-Sleep -Milliseconds 50
+                          } while ($filename -eq [IntPtr]::Zero)
+          '@
+          $src.Replace($target, $wait) | Set-Content $test -Encoding utf8BOM
+          $suite = 'apps/desktop/scripts/test-windows-installer.mjs'
+          $src = Get-Content $suite -Raw -Encoding utf8
+          $loop = 'for (const locale of readInstallerLocales()) {'
+          if (!$src.Contains($loop)) { throw 'No languages' }
+          $src.Replace($loop, $loop + ' if (!process.env.TEST_LANGUAGES.split(",").includes(locale.id)) continue; console.log(locale.id)') | Set-Content $suite -Encoding utf8
+          reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v HideFileExt /t REG_DWORD /d 0 /f
+          git diff --stat
+      - name: Exercise all uninstall scenarios
         shell: pwsh
         env:
-          QC_VERIFY_MODE: comparison
+          TEST_LANGUAGES: ${{ matrix.languages }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $name = 'QCTest'
-          $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) + 'aA1!'
-          $user = New-LocalUser -Name $name -Password (ConvertTo-SecureString $password -AsPlainText -Force)
-          $users = Get-LocalGroup -SID 'S-1-5-32-545'
-          if (-not (Get-LocalGroupMember $users | Where-Object SID -eq $user.SID)) {
-            Add-LocalGroupMember -Group $users -Member $user
-          }
-          $stage = Join-Path $env:SystemDrive 'qc-coverage'
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          function Grant-Path([string]$target, [string]$rights) {
-            & icacls $target /grant "*$($user.SID.Value):$rights" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "Failed to grant access on $target" }
-          }
-          Grant-Path $stage '(OI)(CI)M'
-          Grant-Path $env:GITHUB_WORKSPACE '(OI)(CI)M'
-          $pnpm = (Get-Command pnpm.cmd,pnpm.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-          if (!$pnpm) { throw 'pnpm executable missing' }
-          $cmd = (Get-Command pwsh).Source
-          $settings = [ordered]@{
-            path = $env:Path
-            pnpm = $pnpm
-            repo = $env:GITHUB_WORKSPACE
-            mode = $env:QC_VERIFY_MODE
-            vars = @{}
-          }
-          foreach ($key in @('DSH_TELEMETRY_DISABLED','DSH_COVERAGE_SHARD','DSH_COVERAGE_MAX_WORKERS','DSH_COVERAGE_PARTITIONS','DSH_GATE_CONCURRENCY','DSH_COVERAGE_TEST_TIMEOUT_MS')) {
-            $value = [Environment]::GetEnvironmentVariable($key)
-            if ($null -ne $value) { $settings.vars[$key] = $value }
-          }
-          $settings | ConvertTo-Json | Set-Content "$stage/settings.json"
-          @'
-          $ErrorActionPreference = 'Stop'
-          $stage = $PSScriptRoot
-          $exitCode = 1
-          Start-Transcript "$stage/check.log"
-          try {
-            $cfg = Get-Content "$stage/settings.json" -Raw | ConvertFrom-Json -AsHashtable
-            $env:Path = $cfg.path
-            $cfg.vars.GetEnumerator() | ForEach-Object { Set-Item "Env:$($_.Key)" $_.Value }
-            $env:CI = 'true'
-            $env:GITHUB_ACTIONS = 'true'
-            $env:GITHUB_WORKSPACE = $cfg.repo
-            $profilePath = [Environment]::GetFolderPath('UserProfile')
-            $env:USERPROFILE = $profilePath
-            [Environment]::SetEnvironmentVariable('HOME', $profilePath)
-            $env:GIT_CONFIG_GLOBAL = Join-Path $profilePath '.gitconfig'
-            $env:LOCALAPPDATA = Join-Path $profilePath 'AppData\Local'
-            $env:APPDATA = Join-Path $profilePath 'AppData\Roaming'
-            $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
-            $env:TMP = $env:TEMP
-            $env:RUNNER_TEMP = $env:TEMP
-            New-Item -ItemType Directory -Force $env:TEMP,$env:APPDATA | Out-Null
-            $id = [Security.Principal.WindowsIdentity]::GetCurrent()
-            $principal = [Security.Principal.WindowsPrincipal]::new($id)
-            if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or $id.User.Value.EndsWith('-500')) { throw 'Standard-account check failed' }
-            Write-Output "Running as $($id.Name) in $env:TEMP"
-            Set-Location -LiteralPath $cfg.repo
-            git config --global --add safe.directory ($cfg.repo.Replace('\','/'))
-            if ($LASTEXITCODE -ne 0) { throw 'git setup failed' }
-            & $cfg.pnpm --version 2>&1 | ForEach-Object { Write-Output $_ }
-            if ($LASTEXITCODE -ne 0) { throw 'pnpm failed' }
-            & $cfg.pnpm exec vitest run packages/client/ui-primitives/tests/markdown-math.client.spec.ts --maxWorkers=2 --testTimeout=90000 --hookTimeout=90000 2>&1 | ForEach-Object { Write-Output $_ }
-            $exitCode = $LASTEXITCODE
-          } catch {
-            Write-Output ($_ | Out-String)
-          } finally {
-            Stop-Transcript
-            $exitCode | Set-Content "$stage/result.txt"
-          }
-          exit $exitCode
-          '@ | Set-Content "$stage/run.ps1"
-          $credential = [pscredential]::new(("$env:COMPUTERNAME\$name"),(ConvertTo-SecureString $password -AsPlainText -Force))
-          $process = Start-Process -Credential $credential -LoadUserProfile -WindowStyle Hidden -FilePath $cmd -ArgumentList "-NoLogo -NoProfile -NonInteractive -File $stage/run.ps1" -WorkingDirectory $stage -PassThru
-          $process.WaitForExit()
-          if (Test-Path "$stage/check.log") { Get-Content "$stage/check.log" }
-          if (!(Test-Path "$stage/result.txt")) { throw "Standard-account test process returned $($process.ExitCode) before writing a result" }
-          exit [int](Get-Content "$stage/result.txt")
-
-  linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: qinglion/qingclaw-dsh
-          ref: 68cbd669ea90f04647ea98dba9e2e027f564f0fd
-          persist-credentials: false
-      - uses: pnpm/action-setup@v5.0.0
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: '24.22.3'
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run packages/boot/hmr/tests/package-reload.spec.ts --maxWorkers=2 --testTimeout=90000
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          node apps/desktop/scripts/test-windows-installer.mjs --uninstall-only
