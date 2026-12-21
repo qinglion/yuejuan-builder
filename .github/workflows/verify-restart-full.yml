@@ -1,4 +1,4 @@
-name: Uninstall fixtures and parent comparison
+name: Recheck Markdown timing and hot reload on the parent
 on:
   push:
     branches: [verify/full-restart-693dafe499]
@@ -8,71 +8,6 @@ env:
   DSH_TELEMETRY_DISABLED: '1'
   PRIMARY_NODE_VERSION: '^24.22.3'
 jobs:
-  installer:
-    name: Windows installer / ${{ matrix.scenario }}
-    runs-on: windows-2022
-    timeout-minutes: 55
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [uninstall]
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: qinglion/qingclaw-dsh
-          ref: 693dafe49921834bea052d6c290e74c262e5da77
-          persist-credentials: false
-      - name: Identify source and enable symlinks
-        shell: pwsh
-        run: |
-          git rev-parse HEAD
-          git config core.autocrlf false
-          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
-      - uses: pnpm/action-setup@v5.0.0
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: ${{ env.PRIMARY_NODE_VERSION }}
-      - name: Run under the test account profile for tilde expansion
-        shell: pwsh
-        run: |
-          $path = Join-Path $env:USERPROFILE 'wc'
-          git clone --no-hardlinks --local --no-checkout "$env:GITHUB_WORKSPACE" "$path"
-          if ($LASTEXITCODE) { throw 'Local clone failed' }
-          Set-Location $path
-          git checkout --detach 693dafe49921834bea052d6c290e74c262e5da77
-          if ($LASTEXITCODE) { throw 'Branch checkout failed' }
-          pnpm install --frozen-lockfile --package-import-method=copy --filter @deepseek-ai/dsh-desktop...
-      - name: Prepare Windows PowerShell modules and the short-name test volume
-        shell: pwsh
-        run: |
-          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
-          "PSModulePath=$env:PSModulePath" >> $env:GITHUB_ENV
-          powershell.exe -NoProfile -Command "Get-Command Get-FileHash -ErrorAction Stop"
-          if ($LASTEXITCODE) { throw 'Missing Windows PowerShell Utility module' }
-          if ('${{ matrix.scenario }}' -eq 'uninstall') {
-            $volume = Split-Path -Qualifier $env:USERPROFILE
-            fsutil.exe 8dot3name query $volume
-            fsutil.exe 8dot3name set $volume 0
-            if ($LASTEXITCODE) { throw 'Short file names not available' }
-            fsutil.exe 8dot3name query $volume
-          }
-      - name: Use an ordinary file name in the cleanup test only
-        shell: pwsh
-        run: |
-          Set-Location (Join-Path $env:USERPROFILE 'wc')
-          $file = 'apps/desktop/tests/windows-uninstall-data.cpp'
-          $source = Get-Content $file -Raw
-          if (!$source.Contains('aux.log')) { throw 'Unexpected cleanup test source' }
-          $source.Replace('aux.log','auxiliary.log') | Set-Content $file -Encoding utf8 -NoNewline
-          git diff -- $file
-      - name: Exercise native uninstall and upgrade data handling
-        if: matrix.scenario == 'uninstall'
-        shell: pwsh
-        run: |
-          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
-          Set-Location (Join-Path $env:USERPROFILE 'wc')
-          node apps/desktop/scripts/test-windows-installer.mjs --uninstall-only
-
   controls:
     name: Windows comparison / ${{ matrix.ref }}
     runs-on: windows-2025
@@ -80,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [68cbd669ea90f04647ea98dba9e2e027f564f0fd, 50ee9c77c02f927baa2623920a44cca5a3eed181]
+        ref: [68cbd669ea90f04647ea98dba9e2e027f564f0fd, 693dafe49921834bea052d6c290e74c262e5da77]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -183,7 +118,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'git setup failed' }
             & $cfg.pnpm --version 2>&1 | ForEach-Object { Write-Output $_ }
             if ($LASTEXITCODE -ne 0) { throw 'pnpm failed' }
-            & $cfg.pnpm exec vitest run packages/boot/hmr/tests/package-reload.spec.ts packages/sandbox/sandbox-windows-acl/tests/runner.spec.ts packages/llm/llm-qingclaw-account/tests/provider.spec.ts --maxWorkers=2 --testTimeout=90000 --hookTimeout=90000 2>&1 | ForEach-Object { Write-Output $_ }
+            & $cfg.pnpm exec vitest run packages/client/ui-primitives/tests/markdown-math.client.spec.ts --maxWorkers=2 --testTimeout=90000 --hookTimeout=90000 2>&1 | ForEach-Object { Write-Output $_ }
             $exitCode = $LASTEXITCODE
           } catch {
             Write-Output ($_ | Out-String)
@@ -199,3 +134,19 @@ jobs:
           if (Test-Path "$stage/check.log") { Get-Content "$stage/check.log" }
           if (!(Test-Path "$stage/result.txt")) { throw "Standard-account test process returned $($process.ExitCode) before writing a result" }
           exit [int](Get-Content "$stage/result.txt")
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 68cbd669ea90f04647ea98dba9e2e027f564f0fd
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '24.22.3'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run packages/boot/hmr/tests/package-reload.spec.ts --maxWorkers=2 --testTimeout=90000
