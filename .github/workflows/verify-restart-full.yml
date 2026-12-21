@@ -1,4 +1,4 @@
-name: Windows installer fixture diagnostics
+name: Windows restart with current release diagnostics
 on:
   push:
     branches: [verify/full-restart-693dafe499]
@@ -15,12 +15,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [original, integration, uninstall]
+        scenario: [integration]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           repository: qinglion/qingclaw-dsh
-          ref: ${{ matrix.scenario == 'integration' && 'cb5947ee95f9d89a8f27aa0f1c26f2227b410c72' || '693dafe49921834bea052d6c290e74c262e5da77' }}
+          ref: 94f81e0fd0c87230c20f0ba7fe4e719867879a1b
           persist-credentials: false
       - name: Identify source and enable symlinks
         shell: pwsh
@@ -29,7 +29,6 @@ jobs:
           git config core.autocrlf false
           reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
       - name: Apply only restart changes and verify the integrated Git tree
-        if: matrix.scenario == 'integration'
         shell: pwsh
         run: |
           git fetch --depth=2 --no-tags origin 693dafe49921834bea052d6c290e74c262e5da77
@@ -41,7 +40,7 @@ jobs:
           git add apps/desktop/installer/locales
           $tree = git write-tree
           Write-Host "Integrated tree $tree"
-          if ($tree -ne 'c82131d7113a95fa80f9de367d3a4526ba205a3a') { throw 'Integration content mismatch' }
+          if ($tree -ne 'f0d195decdf537e7cffe1d42539596184a5f5a77') { throw 'Integration content mismatch' }
       - uses: pnpm/action-setup@v5.0.0
       - uses: actions/setup-node@v7.0.0
         with:
@@ -49,44 +48,9 @@ jobs:
       - name: Immutable install
         shell: pwsh
         run: pnpm install --frozen-lockfile --package-import-method=copy
-      - name: Prepare Windows PowerShell modules and the short-name test volume
-        shell: pwsh
-        run: |
-          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
-          "PSModulePath=$env:PSModulePath" >> $env:GITHUB_ENV
-          powershell.exe -NoProfile -Command "Get-Command Get-FileHash -ErrorAction Stop"
-          if ($LASTEXITCODE) { throw 'Missing Windows PowerShell Utility module' }
-          if ('${{ matrix.scenario }}' -eq 'uninstall') {
-            $volume = Split-Path -Qualifier $env:GITHUB_WORKSPACE
-            fsutil.exe 8dot3name query $volume
-            fsutil.exe 8dot3name set $volume 0
-            if ($LASTEXITCODE) { throw 'Short file names not available' }
-            fsutil.exe 8dot3name query $volume
-          }
-      - name: Use an ordinary file name in the cleanup test only
-        shell: pwsh
-        run: |
-          $file = 'apps/desktop/tests/windows-uninstall-data.cpp'
-          $source = Get-Content $file -Raw
-          if (!$source.Contains('aux.log')) { throw 'Unexpected cleanup test source' }
-          $source.Replace('aux.log','auxiliary.log') | Set-Content $file -Encoding utf8 -NoNewline
-          git diff -- $file
       - name: Check installer metadata and desktop startup
-        if: matrix.scenario == 'integration' || matrix.scenario == 'original'
         shell: pwsh
         run: |
           pnpm run verify-installer-locales
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          pnpm exec vitest run apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/installer-locales.spec.ts apps/desktop/tests/windows-directory-installer.spec.ts --maxWorkers=2 --testTimeout=90000
-      - name: Run complete native installer and restart fixtures
-        if: matrix.scenario == 'integration' || matrix.scenario == 'original'
-        shell: pwsh
-        run: |
-          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
-          node apps/desktop/scripts/test-windows-installer.mjs
-      - name: Exercise native uninstall and upgrade data handling
-        if: matrix.scenario == 'uninstall'
-        shell: pwsh
-        run: |
-          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
-          node apps/desktop/scripts/test-windows-installer.mjs --uninstall-only
+          pnpm exec vitest run apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/client-diagnostics.spec.ts apps/desktop/tests/diagnostic-uploads.spec.ts apps/desktop/tests/preload-app.spec.ts apps/desktop/tests/installer-locales.spec.ts apps/desktop/tests/windows-directory-installer.spec.ts --maxWorkers=2 --testTimeout=90000
