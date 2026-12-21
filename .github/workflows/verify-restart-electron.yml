@@ -1,0 +1,141 @@
+name: Observe Windows restart with Electron
+on:
+  push:
+    branches: [verify/restart-window-693dafe499]
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [normal, late-marker, no-process]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 693dafe49921834bea052d6c290e74c262e5da77
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Install the locked desktop dependencies
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile --package-import-method=copy --filter @deepseek-ai/dsh-desktop...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm --filter @deepseek-ai/dsh-desktop exec install-electron
+      - name: Build the native helper and the isolated owner
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'restart'
+          New-Item -ItemType Directory $dir | Out-Null
+          "PROBE=$dir" >> $env:GITHUB_ENV
+          $env:PROBE = $dir
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-windows-installer.ps1 -OutputDirectory "$dir\ui"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          @'
+          const path = require('node:path')
+          const fs = require('node:fs')
+          const dir = process.env.PROBE
+          const {getMakeNsisPath} = require('app-builder-lib/out/toolsets/windows.js')
+          const fixture = fs.readFileSync('tests/fixtures/restart-status-owner.nsi','utf8')
+          fs.writeFileSync(path.join(dir,'owner.nsi'),fixture.replaceAll('restart-target.exe','electron.exe'))
+          fs.cpSync(path.dirname(require('electron')), path.join(dir,'install-root'), {recursive:true})
+          const src = fs.readFileSync('src/windows-restart-window.ts','utf8')
+          fs.writeFileSync('mark.mjs',require('node:module').stripTypeScriptTypes(src))
+          getMakeNsisPath().then(nsis => {
+            require('node:child_process').execFileSync(nsis.path, ['/V2', '/DOWNER_EXE='+path.join(dir,'owner.exe'),
+              '/DBANNER_INCLUDE='+path.resolve('scripts/restart-banner.nsh'), '/DSTATUS_DLL='+path.join(dir,'ui/window-frame.dll'),
+              path.join(dir,'owner.nsi')], {stdio:'inherit', env:{...process.env,...nsis.env}})
+          }).catch(e=>{console.error(e);process.exitCode=1})
+          '@ | node
+      - name: Verify the native window property and the owner exit
+        shell: pwsh
+        working-directory: apps/desktop
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = $env:PROBE
+          @'
+          import {app,BrowserWindow} from 'electron'
+          import {markRestartWindow} from './mark.mjs'
+          import {createRequire} from 'node:module'
+          import {writeFileSync,existsSync} from 'node:fs'
+          import {join,dirname} from 'node:path'
+          import {fileURLToPath} from 'node:url'
+          const dir = process.env.PROBE
+          const record = (name,data) => writeFileSync(join(dir,name),JSON.stringify(data))
+          const koffi = createRequire(import.meta.url)('koffi')
+          const read = koffi.load('user32.dll').func('__stdcall','GetPropW','uintptr_t',['uintptr_t','str16'])
+          await app.whenReady()
+          const win = new BrowserWindow({show:false,width:550,height:400})
+          await win.loadURL('data:text/html,<p>Windows restart test</p>')
+          win.show()
+          const info = () => ({visible:win.isVisible(),marker:Number(read(win.getNativeWindowHandle().readBigUInt64LE(),'HarnessInstaller.PrimaryWindow')),electron:process.versions.electron})
+          record('ready',info())
+          const timer = setInterval(()=>{
+            if (existsSync(join(dir,'go'))) {
+              clearInterval(timer)
+              markRestartWindow(win,dirname(fileURLToPath(import.meta.url)))
+              record('marked',info())
+            }
+          },50)
+          setTimeout(()=>app.quit(),100000)
+          '@ | Set-Content -Encoding utf8 probe.mjs
+          function Await-File([string]$name) {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while (!(Test-Path -LiteralPath "$dir\$name")) {
+              if ($timer.Elapsed.TotalSeconds -gt 20) { throw "No $name" }
+              Start-Sleep -Milliseconds 100
+            }
+          }
+          $app = $null
+          $owner = Start-Process "$dir\owner.exe" -PassThru
+          try {
+            New-Item -ItemType File "$dir\release-directory" | Out-Null
+            Await-File 'directory-released'
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+              $row = Get-CimInstance Win32_Process -Filter ("ParentProcessId={0} AND Name='rundll32.exe'" -f $owner.Id)
+              if ($row) { $banner = Get-Process -Id $row.ProcessId -ErrorAction SilentlyContinue }
+              if ($banner -and $banner.MainWindowHandle -ne 0) { break }
+              if ($owner.HasExited -or $timer.Elapsed.TotalSeconds -gt 15) { throw 'No visible banner' }
+              Start-Sleep -Milliseconds 100
+            } while ($true)
+            New-Item -ItemType File "$dir\launch-target" | Out-Null
+            $timer.Restart()
+            if ($env:SCENARIO -eq 'no-process') {
+              if (!$owner.WaitForExit(65000)) { throw 'Owner survived without an application' }
+            } else {
+              $app = Start-Process "$dir\install-root\electron.exe" -ArgumentList 'probe.mjs','--updated' -WorkingDirectory $PWD -PassThru
+              Await-File 'ready'
+              $before = Get-Content "$dir\ready" -Raw
+              Write-Host "Before marking $before"
+              if (!($before | ConvertFrom-Json).visible -or ($before | ConvertFrom-Json).marker -ne 0) { throw 'Unexpected initial window' }
+              if ($env:SCENARIO -eq 'late-marker') {
+                $null = $owner.WaitForExit(50000)
+                Write-Host "Before recovery after $($timer.ElapsedMilliseconds) ms ownerExited=$($owner.HasExited) bannerExited=$($banner.HasExited) appExited=$($app.HasExited)"
+              }
+              if ($owner.HasExited -or $banner.HasExited -or $app.HasExited) { throw 'Unexpected early exit' }
+              $markTime = $timer.ElapsedMilliseconds
+              New-Item -ItemType File "$dir\go" | Out-Null
+              Await-File 'marked'
+              $after = Get-Content "$dir\marked" -Raw
+              Write-Host "After marking $after"
+              if (($after | ConvertFrom-Json).marker -ne 1) { throw 'Windows property missing' }
+              if (!$owner.WaitForExit(6000)) { throw 'Owner survived marked window' }
+              Write-Host "From signal to exit $($timer.ElapsedMilliseconds - $markTime) ms"
+            }
+            Write-Host "Total from launch request to owner exit $($timer.ElapsedMilliseconds) ms, exit code $($owner.ExitCode)"
+            if ($owner.ExitCode -ne 0 -or !$banner.WaitForExit(5000)) { throw 'Incorrect teardown' }
+          } finally {
+            if ($app -and !$app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+            if (!$owner.HasExited) { $owner.Kill($true); $owner.WaitForExit() }
+          }
