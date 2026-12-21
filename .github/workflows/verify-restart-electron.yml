@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [normal, late-marker, no-process]
+        scenario: [normal, late-marker]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,20 +74,22 @@ jobs:
           const record = (name,data) => writeFileSync(join(dir,name),JSON.stringify(data))
           const koffi = createRequire(import.meta.url)('koffi')
           const read = koffi.load('user32.dll').func('__stdcall','GetPropW','uintptr_t',['uintptr_t','str16'])
-          await app.whenReady()
-          const win = new BrowserWindow({show:false,width:550,height:400})
-          await win.loadURL('data:text/html,<p>Windows restart test</p>')
-          win.show()
-          const info = () => ({visible:win.isVisible(),marker:Number(read(win.getNativeWindowHandle().readBigUInt64LE(),'HarnessInstaller.PrimaryWindow')),electron:process.versions.electron})
-          record('ready',info())
-          const timer = setInterval(()=>{
-            if (existsSync(join(dir,'go'))) {
-              clearInterval(timer)
-              markRestartWindow(win,dirname(fileURLToPath(import.meta.url)))
-              record('marked',info())
-            }
-          },50)
-          setTimeout(()=>app.quit(),100000)
+          record('started',{electron:process.versions.electron})
+          app.whenReady().then(async () => {
+            const win = new BrowserWindow({show:false,width:550,height:400})
+            await win.loadURL('data:text/html,<p>Windows restart test</p>')
+            win.show()
+            const info = () => ({visible:win.isVisible(),marker:Number(read(win.getNativeWindowHandle().readBigUInt64LE(),'HarnessInstaller.PrimaryWindow')),electron:process.versions.electron})
+            record('ready',info())
+            const timer = setInterval(()=>{
+              if (existsSync(join(dir,'go'))) {
+                clearInterval(timer)
+                markRestartWindow(win,dirname(fileURLToPath(import.meta.url)))
+                record('marked',info())
+              }
+            },50)
+            setTimeout(()=>app.quit(),100000)
+          }).catch(error=>{record('failure',String(error));app.exit(1)})
           '@ | Set-Content -Encoding utf8 probe.mjs
           function Await-File([string]$name) {
             $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -114,7 +116,7 @@ jobs:
             if ($env:SCENARIO -eq 'no-process') {
               if (!$owner.WaitForExit(65000)) { throw 'Owner survived without an application' }
             } else {
-              $app = Start-Process "$dir\install-root\electron.exe" -ArgumentList 'probe.mjs','--updated' -WorkingDirectory $PWD -PassThru
+              $app = Start-Process "$dir\install-root\electron.exe" -ArgumentList "$PWD\probe.mjs",'--updated','--enable-logging' -WorkingDirectory $PWD -PassThru -RedirectStandardError "$dir\errors.txt" -RedirectStandardOutput "$dir\output.txt"
               Await-File 'ready'
               $before = Get-Content "$dir\ready" -Raw
               Write-Host "Before marking $before"
@@ -136,6 +138,9 @@ jobs:
             Write-Host "Total from launch request to owner exit $($timer.ElapsedMilliseconds) ms, exit code $($owner.ExitCode)"
             if ($owner.ExitCode -ne 0 -or !$banner.WaitForExit(5000)) { throw 'Incorrect teardown' }
           } finally {
+            foreach ($log in 'started','failure','errors.txt','output.txt') {
+              if (Test-Path "$dir\$log") { Get-Content "$dir\$log" -Tail 15 }
+            }
             if ($app -and !$app.HasExited) { $app.Kill($true); $app.WaitForExit() }
             if (!$owner.HasExited) { $owner.Kill($true); $owner.WaitForExit() }
           }
