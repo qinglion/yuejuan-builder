@@ -1,4 +1,4 @@
-name: Verify current release with Windows update changes
+name: Compare inspector port selection on Windows
 on:
   push:
     branches: [verify/win-handoff-control-1222]
@@ -6,48 +6,135 @@ permissions:
   contents: read
 env:
   DSH_TELEMETRY_DISABLED: '1'
-  DSH_GATE_CONCURRENCY: '1'
+  PRIMARY_NODE_VERSION: '^24.22.3'
 jobs:
-  merge:
-    runs-on: windows-2022
-    timeout-minutes: 30
+  controls:
+    name: Windows comparison / ${{ matrix.ref }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [8beb98553c6449310dfbb5e3aeea735407cc3a69, dc623181f11d1e8d0286c05e07e5768c80b781df]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           repository: qinglion/qingclaw-dsh
-          ref: a234a5b7a841e3722aaa13cf5a59077e915364df
+          ref: ${{ matrix.ref }}
           persist-credentials: false
-      - name: Apply the integrated commit and verify the resulting tree
-        shell: bash
-        run: |
-          set -eu
-          git fetch --no-tags --depth=2 origin dc623181f11d1e8d0286c05e07e5768c80b781df
-          git -c user.name=CI -c user.email=ci@example.com cherry-pick --no-commit FETCH_HEAD
-          echo "Integrated tree $(git write-tree)"
-          test "$(git write-tree)" = 730c91da2b1b43e5b0e5b9739d7ccbe2d6721740
+      - name: Enable Developer Mode (symlink support)
+        shell: pwsh
+        run: >-
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+          /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
       - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: '24.22.3'
-      - run: pnpm install --frozen-lockfile --package-import-method=copy
-      - run: pnpm run verify-installer-locales
-      - name: Check the desktop flow and the latest quota copy
-        run: pnpm exec vitest run apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/single-instance.spec.ts apps/desktop/tests/welcome-startup.spec.ts apps/desktop/tests/client-diagnostics.spec.ts apps/desktop/tests/preload-app.spec.ts apps/desktop/tests/diagnostic-export.spec.ts apps/desktop/tests/update-coordinator.spec.ts apps/desktop/tests/installer-locales.spec.ts apps/desktop/tests/windows-directory-installer.spec.ts packages/client/qingclaw-account/tests/account.client.spec.tsx --maxWorkers=2 --testTimeout=90000
-  docs:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: qinglion/qingclaw-dsh
-          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
-          persist-credentials: false
-      - uses: pnpm/action-setup@v5.0.0
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: '24.22.3'
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run verify-translation-pairing apps/desktop/README.md
-      - run: pnpm run doc-sync
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - name: Install (immutable)
+        shell: pwsh
+        # See 2026-08-30-windows-refs-store-block-clone-install for the
+        # ReFS block-clone rationale; detect the workspace filesystem and
+        # pass --package-import-method=clone only on ReFS.
+        run: >-
+          $drive = (Split-Path -Qualifier $env:GITHUB_WORKSPACE).TrimEnd(':');
+          $fs = (Get-Volume -DriveLetter $drive).FileSystem;
+          if ($fs -eq 'ReFS') {
+            corepack pnpm install --frozen-lockfile --package-import-method=clone
+          } else {
+            pnpm install --frozen-lockfile
+          }
+      # No build before coverage, matching the Linux lane: workspace imports
+      # resolve to src through the tsconfig paths map, and the lib-consuming
+      # suites (webworker-packer image-loadable, webworker-runtime
+      # transform-corpus, client ui-trajectory client-bundle) self-skip on
+      # unbuilt checkouts.
+      - name: Run tests in standard Windows account
+        shell: pwsh
         env:
-          NODE_OPTIONS: --max-old-space-size=7168
+          QC_VERIFY_MODE: comparison
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'QCTest'
+          $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) + 'aA1!'
+          $user = New-LocalUser -Name $name -Password (ConvertTo-SecureString $password -AsPlainText -Force)
+          $users = Get-LocalGroup -SID 'S-1-5-32-545'
+          if (-not (Get-LocalGroupMember $users | Where-Object SID -eq $user.SID)) {
+            Add-LocalGroupMember -Group $users -Member $user
+          }
+          $stage = Join-Path $env:SystemDrive 'qc-coverage'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          function Grant-Path([string]$target, [string]$rights) {
+            & icacls $target /grant "*$($user.SID.Value):$rights" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Failed to grant access on $target" }
+          }
+          Grant-Path $stage '(OI)(CI)M'
+          Grant-Path $env:GITHUB_WORKSPACE '(OI)(CI)M'
+          $pnpm = (Get-Command pnpm.cmd,pnpm.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+          if (!$pnpm) { throw 'pnpm executable missing' }
+          $cmd = (Get-Command pwsh).Source
+          $settings = [ordered]@{
+            path = $env:Path
+            pnpm = $pnpm
+            repo = $env:GITHUB_WORKSPACE
+            mode = $env:QC_VERIFY_MODE
+            vars = @{}
+          }
+          foreach ($key in @('DSH_TELEMETRY_DISABLED','DSH_COVERAGE_SHARD','DSH_COVERAGE_MAX_WORKERS','DSH_COVERAGE_PARTITIONS','DSH_GATE_CONCURRENCY','DSH_COVERAGE_TEST_TIMEOUT_MS')) {
+            $value = [Environment]::GetEnvironmentVariable($key)
+            if ($null -ne $value) { $settings.vars[$key] = $value }
+          }
+          $settings | ConvertTo-Json | Set-Content "$stage/settings.json"
+          @'
+          $ErrorActionPreference = 'Stop'
+          $stage = $PSScriptRoot
+          $exitCode = 1
+          Start-Transcript "$stage/check.log"
+          try {
+            $cfg = Get-Content "$stage/settings.json" -Raw | ConvertFrom-Json -AsHashtable
+            $env:Path = $cfg.path
+            $cfg.vars.GetEnumerator() | ForEach-Object { Set-Item "Env:$($_.Key)" $_.Value }
+            $env:CI = 'true'
+            $env:GITHUB_ACTIONS = 'true'
+            $env:GITHUB_WORKSPACE = $cfg.repo
+            $profilePath = [Environment]::GetFolderPath('UserProfile')
+            $env:USERPROFILE = $profilePath
+            [Environment]::SetEnvironmentVariable('HOME', $profilePath)
+            $env:GIT_CONFIG_GLOBAL = Join-Path $profilePath '.gitconfig'
+            $env:LOCALAPPDATA = Join-Path $profilePath 'AppData\Local'
+            $env:APPDATA = Join-Path $profilePath 'AppData\Roaming'
+            $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+            $env:TMP = $env:TEMP
+            $env:RUNNER_TEMP = $env:TEMP
+            New-Item -ItemType Directory -Force $env:TEMP,$env:APPDATA | Out-Null
+            $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+            $principal = [Security.Principal.WindowsPrincipal]::new($id)
+            if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or $id.User.Value.EndsWith('-500')) { throw 'Standard-account check failed' }
+            Write-Output "Running as $($id.Name) in $env:TEMP"
+            Set-Location -LiteralPath $cfg.repo
+            git config --global --add safe.directory ($cfg.repo.Replace('\','/'))
+            if ($LASTEXITCODE -ne 0) { throw 'git setup failed' }
+            & $cfg.pnpm --version 2>&1 | ForEach-Object { Write-Output $_ }
+            if ($LASTEXITCODE -ne 0) { throw 'pnpm failed' }
+            foreach ($attempt in 1..3) {
+              Write-Output "Trial $attempt"
+              & $cfg.pnpm exec vitest run packages/experimental/inspector/tests/port-selection.host.spec.ts --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 2>&1 | ForEach-Object { Write-Output $_ }
+              if ($LASTEXITCODE) { break }
+            }
+            $exitCode = $LASTEXITCODE
+          } catch {
+            Write-Output ($_ | Out-String)
+          } finally {
+            Stop-Transcript
+            $exitCode | Set-Content "$stage/result.txt"
+          }
+          exit $exitCode
+          '@ | Set-Content "$stage/run.ps1"
+          $credential = [pscredential]::new(("$env:COMPUTERNAME\$name"),(ConvertTo-SecureString $password -AsPlainText -Force))
+          $process = Start-Process -Credential $credential -LoadUserProfile -WindowStyle Hidden -FilePath $cmd -ArgumentList "-NoLogo -NoProfile -NonInteractive -File $stage/run.ps1" -WorkingDirectory $stage -PassThru
+          $process.WaitForExit()
+          if (Test-Path "$stage/check.log") { Get-Content "$stage/check.log" }
+          if (!(Test-Path "$stage/result.txt")) { throw "Standard-account test process returned $($process.ExitCode) before writing a result" }
+          exit [int](Get-Content "$stage/result.txt")
