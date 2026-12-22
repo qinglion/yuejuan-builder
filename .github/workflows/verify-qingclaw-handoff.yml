@@ -15,9 +15,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          repository: qinglion/qingclaw-dsh
-          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
           persist-credentials: false
+          sparse-checkout: .github
+      - name: Stage the single-commit Git bundle outside the checkout
+        shell: bash
+        run: cp .github/handoff.bundle "$RUNNER_TEMP/handoff.bundle"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 8beb98553c6449310dfbb5e3aeea735407cc3a69
+          persist-credentials: false
+      - name: Verify and check out the exact integrated client commit
+        shell: bash
+        run: |
+          set -eu
+          git bundle verify "$RUNNER_TEMP/handoff.bundle"
+          git fetch --no-tags "$RUNNER_TEMP/handoff.bundle" HEAD
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = dc623181f11d1e8d0286c05e07e5768c80b781df
+          test "$(git rev-parse HEAD^)" = 8beb98553c6449310dfbb5e3aeea735407cc3a69
       - uses: pnpm/action-setup@v5.0.0
       - uses: actions/setup-node@v7.0.0
         with:
@@ -46,9 +63,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          repository: qinglion/qingclaw-dsh
-          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
           persist-credentials: false
+          sparse-checkout: .github
+      - name: Stage the single-commit Git bundle outside the checkout
+        shell: bash
+        run: cp .github/handoff.bundle "$RUNNER_TEMP/handoff.bundle"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 8beb98553c6449310dfbb5e3aeea735407cc3a69
+          persist-credentials: false
+      - name: Verify and check out the exact integrated client commit
+        shell: bash
+        run: |
+          set -eu
+          git bundle verify "$RUNNER_TEMP/handoff.bundle"
+          git fetch --no-tags "$RUNNER_TEMP/handoff.bundle" HEAD
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = dc623181f11d1e8d0286c05e07e5768c80b781df
+          test "$(git rev-parse HEAD^)" = 8beb98553c6449310dfbb5e3aeea735407cc3a69
       # Checkout removes the gitignored duration history, so every shard
       # restores it from the GitHub cache before coverage; the report job
       # saves the merged timings afterwards. The coordinator then weights
@@ -193,9 +227,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          repository: qinglion/qingclaw-dsh
-          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
           persist-credentials: false
+          sparse-checkout: .github
+      - name: Stage the single-commit Git bundle outside the checkout
+        shell: bash
+        run: cp .github/handoff.bundle "$RUNNER_TEMP/handoff.bundle"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 8beb98553c6449310dfbb5e3aeea735407cc3a69
+          persist-credentials: false
+      - name: Verify and check out the exact integrated client commit
+        shell: bash
+        run: |
+          set -eu
+          git bundle verify "$RUNNER_TEMP/handoff.bundle"
+          git fetch --no-tags "$RUNNER_TEMP/handoff.bundle" HEAD
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = dc623181f11d1e8d0286c05e07e5768c80b781df
+          test "$(git rev-parse HEAD^)" = 8beb98553c6449310dfbb5e3aeea735407cc3a69
       - name: Enable Developer Mode (symlink support)
         shell: pwsh
         run: >-
@@ -271,9 +322,26 @@ jobs:
 
       - uses: actions/checkout@v7.0.1
         with:
-          repository: qinglion/qingclaw-dsh
-          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
           persist-credentials: false
+          sparse-checkout: .github
+      - name: Stage the single-commit Git bundle outside the checkout
+        shell: bash
+        run: cp .github/handoff.bundle "$RUNNER_TEMP/handoff.bundle"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 8beb98553c6449310dfbb5e3aeea735407cc3a69
+          persist-credentials: false
+      - name: Verify and check out the exact integrated client commit
+        shell: bash
+        run: |
+          set -eu
+          git bundle verify "$RUNNER_TEMP/handoff.bundle"
+          git fetch --no-tags "$RUNNER_TEMP/handoff.bundle" HEAD
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = dc623181f11d1e8d0286c05e07e5768c80b781df
+          test "$(git rev-parse HEAD^)" = 8beb98553c6449310dfbb5e3aeea735407cc3a69
 
       - name: Restore coverage duration history
         uses: actions/cache/restore@v6.1.0
@@ -375,9 +443,26 @@ jobs:
 
       - uses: actions/checkout@v7.0.1
         with:
-          repository: qinglion/qingclaw-dsh
-          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
           persist-credentials: false
+          sparse-checkout: .github
+      - name: Stage the single-commit Git bundle outside the checkout
+        shell: bash
+        run: cp .github/handoff.bundle "$RUNNER_TEMP/handoff.bundle"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 8beb98553c6449310dfbb5e3aeea735407cc3a69
+          persist-credentials: false
+      - name: Verify and check out the exact integrated client commit
+        shell: bash
+        run: |
+          set -eu
+          git bundle verify "$RUNNER_TEMP/handoff.bundle"
+          git fetch --no-tags "$RUNNER_TEMP/handoff.bundle" HEAD
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = dc623181f11d1e8d0286c05e07e5768c80b781df
+          test "$(git rev-parse HEAD^)" = 8beb98553c6449310dfbb5e3aeea735407cc3a69
 
       # Redirect the Node compile cache (enabled by pnpm and TypeScript) off
       # the root partition's /tmp before the first pnpm call in this lane.
@@ -445,9 +530,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          repository: qinglion/qingclaw-dsh
-          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
           persist-credentials: false
+          sparse-checkout: .github
+      - name: Stage the single-commit Git bundle outside the checkout
+        shell: bash
+        run: cp .github/handoff.bundle "$RUNNER_TEMP/handoff.bundle"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: qinglion/qingclaw-dsh
+          ref: 8beb98553c6449310dfbb5e3aeea735407cc3a69
+          persist-credentials: false
+      - name: Verify and check out the exact integrated client commit
+        shell: bash
+        run: |
+          set -eu
+          git bundle verify "$RUNNER_TEMP/handoff.bundle"
+          git fetch --no-tags "$RUNNER_TEMP/handoff.bundle" HEAD
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = dc623181f11d1e8d0286c05e07e5768c80b781df
+          test "$(git rev-parse HEAD^)" = 8beb98553c6449310dfbb5e3aeea735407cc3a69
       - name: Identify source and enable symlinks
         shell: pwsh
         run: |
@@ -511,11 +613,28 @@ jobs:
       matrix:
         scenario: [normal, late-marker, never-marked, no-process]
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Stage the single-commit Git bundle outside the checkout
+        shell: bash
+        run: cp .github/handoff.bundle "$RUNNER_TEMP/handoff.bundle"
       - uses: actions/checkout@v4
         with:
           repository: qinglion/qingclaw-dsh
-          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
+          ref: 8beb98553c6449310dfbb5e3aeea735407cc3a69
           persist-credentials: false
+      - name: Verify and check out the exact integrated client commit
+        shell: bash
+        run: |
+          set -eu
+          git bundle verify "$RUNNER_TEMP/handoff.bundle"
+          git fetch --no-tags "$RUNNER_TEMP/handoff.bundle" HEAD
+          git checkout --detach FETCH_HEAD
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = dc623181f11d1e8d0286c05e07e5768c80b781df
+          test "$(git rev-parse HEAD^)" = 8beb98553c6449310dfbb5e3aeea735407cc3a69
       - uses: pnpm/action-setup@v5.0.0
       - uses: actions/setup-node@v4
         with:
