@@ -1,4 +1,4 @@
-name: Check earlier Windows failures on unchanged release
+name: Check a late installer request on two real Electron processes
 on:
   push:
     branches: [verify/win-handoff-control-1222]
@@ -8,129 +8,189 @@ env:
   DSH_TELEMETRY_DISABLED: '1'
   PRIMARY_NODE_VERSION: '^24.22.3'
 jobs:
-  controls:
-    name: Windows comparison / ${{ matrix.ref }}
-    runs-on: windows-2025
-    timeout-minutes: 25
+  observe:
+    name: Electron / ${{ matrix.scenario }}
+    runs-on: windows-2022
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        ref: [8beb98553c6449310dfbb5e3aeea735407cc3a69]
+        scenario: [dark, light]
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v4
         with:
           repository: qinglion/qingclaw-dsh
-          ref: ${{ matrix.ref }}
+          ref: dc623181f11d1e8d0286c05e07e5768c80b781df
           persist-credentials: false
-      - name: Enable Developer Mode (symlink support)
-        shell: pwsh
-        run: >-
-          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
-          /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
       - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v4
         with:
-          dest: ${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: ${{ env.PRIMARY_NODE_VERSION }}
-      - name: Install (immutable)
+          node-version: '24.22.3'
+      - name: Install the locked desktop dependencies
         shell: pwsh
-        # See 2026-08-30-windows-refs-store-block-clone-install for the
-        # ReFS block-clone rationale; detect the workspace filesystem and
-        # pass --package-import-method=clone only on ReFS.
-        run: >-
-          $drive = (Split-Path -Qualifier $env:GITHUB_WORKSPACE).TrimEnd(':');
-          $fs = (Get-Volume -DriveLetter $drive).FileSystem;
-          if ($fs -eq 'ReFS') {
-            corepack pnpm install --frozen-lockfile --package-import-method=clone
-          } else {
-            pnpm install --frozen-lockfile
-          }
-      # No build before coverage, matching the Linux lane: workspace imports
-      # resolve to src through the tsconfig paths map, and the lib-consuming
-      # suites (webworker-packer image-loadable, webworker-runtime
-      # transform-corpus, client ui-trajectory client-bundle) self-skip on
-      # unbuilt checkouts.
-      - name: Run tests in standard Windows account
-        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile --package-import-method=copy --filter @deepseek-ai/dsh-desktop...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm --filter @deepseek-ai/dsh-desktop exec install-electron
+      - name: Build the native helper and the isolated owner
         env:
-          QC_VERIFY_MODE: comparison
+          THEME: ${{ matrix.scenario }}
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'restart'
+          New-Item -ItemType Directory $dir | Out-Null
+          "PROBE=$dir" >> $env:GITHUB_ENV
+          $env:PROBE = $dir
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-windows-installer.ps1 -OutputDirectory "$dir\ui"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          @'
+          const path = require('node:path')
+          const fs = require('node:fs')
+          const dir = process.env.PROBE
+          const {getMakeNsisPath} = require('app-builder-lib/out/toolsets/windows.js')
+          const fixture = fs.readFileSync('tests/fixtures/restart-status-owner.nsi','utf8')
+          const zh = JSON.parse(fs.readFileSync('installer/locales/zh_CN.json','utf8')).strings
+          let test = fixture.replaceAll('restart-target.exe','electron.exe').replace('$InstallerTheme "dark"', '$InstallerTheme "' + process.env.THEME + '"')
+          for (const key of ['INSTALLER_UPDATE_WAIT','INSTALLER_UPDATE_STARTING']) {
+            test = test.replace(new RegExp('^(LangString '+key+' [^ ]+ )".*"$','m'), '$1"'+zh[key]+'"')
+            if (!test.includes(zh[key])) throw Error(key)
+          }
+          fs.writeFileSync(path.join(dir,'owner.nsi'),'\ufeff'+test)
+          const strip = require('node:module').stripTypeScriptTypes
+          fs.writeFileSync('single.mjs', strip(fs.readFileSync('src/single-instance.ts','utf8')))
+          const main = fs.readFileSync('src/main.ts','utf8')
+          const dispatch = main.slice(main.indexOf('const isInstallerRestart ='),main.indexOf('if (ownsDesktopInstance) void app.whenReady()'))
+          if (!dispatch.includes('restartRequested ||= isInstallerRestart(argv)')) throw Error('Unexpected dispatch')
+          fs.writeFileSync('dispatch.mjs', strip(dispatch))
+          fs.cpSync(path.dirname(require('electron')), path.join(dir,'install-root'), {recursive:true})
+          const src = fs.readFileSync('src/windows-restart-window.ts','utf8')
+          fs.writeFileSync('mark.mjs',require('node:module').stripTypeScriptTypes(src))
+          getMakeNsisPath().then(nsis => {
+            require('node:child_process').execFileSync(nsis.path, ['/V2', '/DOWNER_EXE='+path.join(dir,'owner.exe'),
+              '/DBANNER_INCLUDE='+path.resolve('scripts/restart-banner.nsh'), '/DSTATUS_DLL='+path.join(dir,'ui/window-frame.dll'),
+              path.join(dir,'owner.nsi')], {stdio:'inherit', env:{...process.env,...nsis.env}})
+          }).catch(e=>{console.error(e);process.exitCode=1})
+          '@ | node
+      - name: Verify the native window property and the owner exit
+        shell: pwsh
+        working-directory: apps/desktop
+        env:
+          SCENARIO: ${{ matrix.scenario }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $name = 'QCTest'
-          $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) + 'aA1!'
-          $user = New-LocalUser -Name $name -Password (ConvertTo-SecureString $password -AsPlainText -Force)
-          $users = Get-LocalGroup -SID 'S-1-5-32-545'
-          if (-not (Get-LocalGroupMember $users | Where-Object SID -eq $user.SID)) {
-            Add-LocalGroupMember -Group $users -Member $user
-          }
-          $stage = Join-Path $env:SystemDrive 'qc-coverage'
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          function Grant-Path([string]$target, [string]$rights) {
-            & icacls $target /grant "*$($user.SID.Value):$rights" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "Failed to grant access on $target" }
-          }
-          Grant-Path $stage '(OI)(CI)M'
-          Grant-Path $env:GITHUB_WORKSPACE '(OI)(CI)M'
-          $pnpm = (Get-Command pnpm.cmd,pnpm.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-          if (!$pnpm) { throw 'pnpm executable missing' }
-          $cmd = (Get-Command pwsh).Source
-          $settings = [ordered]@{
-            path = $env:Path
-            pnpm = $pnpm
-            repo = $env:GITHUB_WORKSPACE
-            mode = $env:QC_VERIFY_MODE
-            vars = @{}
-          }
-          foreach ($key in @('DSH_TELEMETRY_DISABLED','DSH_COVERAGE_SHARD','DSH_COVERAGE_MAX_WORKERS','DSH_COVERAGE_PARTITIONS','DSH_GATE_CONCURRENCY','DSH_COVERAGE_TEST_TIMEOUT_MS')) {
-            $value = [Environment]::GetEnvironmentVariable($key)
-            if ($null -ne $value) { $settings.vars[$key] = $value }
-          }
-          $settings | ConvertTo-Json | Set-Content "$stage/settings.json"
+          $dir = $env:PROBE
           @'
-          $ErrorActionPreference = 'Stop'
-          $stage = $PSScriptRoot
-          $exitCode = 1
-          Start-Transcript "$stage/check.log"
-          try {
-            $cfg = Get-Content "$stage/settings.json" -Raw | ConvertFrom-Json -AsHashtable
-            $env:Path = $cfg.path
-            $cfg.vars.GetEnumerator() | ForEach-Object { Set-Item "Env:$($_.Key)" $_.Value }
-            $env:CI = 'true'
-            $env:GITHUB_ACTIONS = 'true'
-            $env:GITHUB_WORKSPACE = $cfg.repo
-            $profilePath = [Environment]::GetFolderPath('UserProfile')
-            $env:USERPROFILE = $profilePath
-            [Environment]::SetEnvironmentVariable('HOME', $profilePath)
-            $env:GIT_CONFIG_GLOBAL = Join-Path $profilePath '.gitconfig'
-            $env:LOCALAPPDATA = Join-Path $profilePath 'AppData\Local'
-            $env:APPDATA = Join-Path $profilePath 'AppData\Roaming'
-            $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
-            $env:TMP = $env:TEMP
-            $env:RUNNER_TEMP = $env:TEMP
-            New-Item -ItemType Directory -Force $env:TEMP,$env:APPDATA | Out-Null
-            $id = [Security.Principal.WindowsIdentity]::GetCurrent()
-            $principal = [Security.Principal.WindowsPrincipal]::new($id)
-            if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or $id.User.Value.EndsWith('-500')) { throw 'Standard-account check failed' }
-            Write-Output "Running as $($id.Name) in $env:TEMP"
-            Set-Location -LiteralPath $cfg.repo
-            git config --global --add safe.directory ($cfg.repo.Replace('\','/'))
-            if ($LASTEXITCODE -ne 0) { throw 'git setup failed' }
-            & $cfg.pnpm --version 2>&1 | ForEach-Object { Write-Output $_ }
-            if ($LASTEXITCODE -ne 0) { throw 'pnpm failed' }
-            & $cfg.pnpm exec vitest run packages/client/ui-primitives/tests/markdown-math.client.spec.ts packages/boot/hmr/tests/package-reload.spec.ts packages/sandbox/sandbox-windows-acl/tests/runner.spec.ts packages/llm/llm-qingclaw-account/tests/provider.spec.ts --maxWorkers=2 --testTimeout=90000 --hookTimeout=90000 2>&1 | ForEach-Object { Write-Output $_ }
-            $exitCode = $LASTEXITCODE
-          } catch {
-            Write-Output ($_ | Out-String)
-          } finally {
-            Stop-Transcript
-            $exitCode | Set-Content "$stage/result.txt"
+          import {app,BrowserWindow} from 'electron'
+          import {markRestartWindow} from './mark.mjs'
+          import {claimDesktopSingleInstance} from './single.mjs'
+          let focusPrimaryWindow = () => { throw Error('Primary not ready') }
+          // dispatch-code
+          import {createRequire} from 'node:module'
+          import {writeFileSync,existsSync} from 'node:fs'
+          import {join,dirname} from 'node:path'
+          import {fileURLToPath} from 'node:url'
+          const dir = process.env.PROBE
+          const record = (name,data) => writeFileSync(join(dir,name),JSON.stringify(data))
+          const koffi = createRequire(import.meta.url)('koffi')
+          const read = koffi.load('user32.dll').func('__stdcall','GetPropW','uintptr_t',['uintptr_t','str16'])
+          record('started',{electron:process.versions.electron})
+          if (ownsDesktopInstance) app.whenReady().then(async () => {
+            const win = new BrowserWindow({show:false,width:550,height:400})
+            await win.loadURL('data:text/html,<p>Windows restart test</p>')
+            win.show()
+            const info = () => ({visible:win.isVisible(),marker:Number(read(win.getNativeWindowHandle().readBigUInt64LE(),'HarnessInstaller.PrimaryWindow')),electron:process.versions.electron})
+            record('ready',info())
+            focusPrimaryWindow = () => {
+              win.show()
+              win.focus()
+              if (restartRequested && markRestartWindow(win,dirname(fileURLToPath(import.meta.url)))) record('marked',info())
+              else record('failure','Installer arguments or marker were missing')
+            }
+            setTimeout(()=>app.quit(),150000)
+          }).catch(error=>{record('failure',String(error));app.exit(1)})
+          '@ | ForEach-Object { $_.Replace('// dispatch-code',(Get-Content dispatch.mjs -Raw)) } | Set-Content -Encoding utf8 probe.mjs
+          function Await-File([string]$name) {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while (!(Test-Path -LiteralPath "$dir\$name")) {
+              if ($timer.Elapsed.TotalSeconds -gt 20) { throw "No $name" }
+              Start-Sleep -Milliseconds 100
+            }
           }
-          exit $exitCode
-          '@ | Set-Content "$stage/run.ps1"
-          $credential = [pscredential]::new(("$env:COMPUTERNAME\$name"),(ConvertTo-SecureString $password -AsPlainText -Force))
-          $process = Start-Process -Credential $credential -LoadUserProfile -WindowStyle Hidden -FilePath $cmd -ArgumentList "-NoLogo -NoProfile -NonInteractive -File $stage/run.ps1" -WorkingDirectory $stage -PassThru
-          $process.WaitForExit()
-          if (Test-Path "$stage/check.log") { Get-Content "$stage/check.log" }
-          if (!(Test-Path "$stage/result.txt")) { throw "Standard-account test process returned $($process.ExitCode) before writing a result" }
-          exit [int](Get-Content "$stage/result.txt")
+          function Capture-Progress([string]$phase) {
+
+            if (-not ('RestartImage' -as [type])) {
+              Add-Type -AssemblyName System.Drawing
+              Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class RestartImage {
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect bounds);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+            public struct Rect { public int left, top, right, bottom; }
+          }
+          '@
+            }
+            $hwnd = $banner.MainWindowHandle
+            $box = New-Object 'RestartImage+Rect'
+            if (![RestartImage]::GetWindowRect($hwnd, [ref]$box)) { throw 'Cannot measure the progress window' }
+            $image = [Drawing.Bitmap]::new(($box.right - $box.left),($box.bottom - $box.top))
+            $graphics = [Drawing.Graphics]::FromImage($image)
+            $dc = $graphics.GetHdc()
+            try { if (![RestartImage]::PrintWindow($hwnd,$dc,2)) { throw 'No progress image' } }
+            finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+            try { $image.Save("$dir\$phase.png",[Drawing.Imaging.ImageFormat]::Png) } finally { $image.Dispose() }
+          }
+          $app = $null
+          $owner = $null
+          $second = $null
+          try {
+            $app = Start-Process "$dir\install-root\electron.exe" -ArgumentList "$PWD\probe.mjs",'--enable-logging' -WorkingDirectory $PWD -PassThru -RedirectStandardError "$dir\errors.txt"
+            Await-File 'ready'
+            $before = Get-Content "$dir\ready" -Raw
+            Write-Host "Before marking $before"
+            if (!($before | ConvertFrom-Json).visible -or ($before | ConvertFrom-Json).marker -ne 0) { throw 'Unexpected initial window' }
+            $owner = Start-Process "$dir\owner.exe" -PassThru
+            New-Item -ItemType File "$dir\release-directory" | Out-Null
+            Await-File 'directory-released'
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+              $row = Get-CimInstance Win32_Process -Filter ("ParentProcessId={0} AND Name='rundll32.exe'" -f $owner.Id)
+              if ($row) { $banner = Get-Process -Id $row.ProcessId -ErrorAction SilentlyContinue }
+              if ($banner -and $banner.MainWindowHandle -ne 0) { break }
+              if ($owner.HasExited -or $timer.Elapsed.TotalSeconds -gt 15) { throw 'No visible banner' }
+              Start-Sleep -Milliseconds 100
+            } while ($true)
+            Start-Sleep -Milliseconds 450
+            Capture-Progress 'installing'
+            New-Item -ItemType File "$dir\launch-target"  | Out-Null
+            $timer.Restart()
+            Start-Sleep -Milliseconds 1200
+            if ($owner.HasExited -or $banner.HasExited) { throw 'The unmarked first process closed the banner' }
+            Capture-Progress 'starting'
+            $timer.Restart()
+            $second = Start-Process "$dir\install-root\electron.exe" -ArgumentList "$PWD\probe.mjs",'--updated' -WorkingDirectory $PWD -PassThru -RedirectStandardError "$dir\second-errors.txt"
+            Await-File 'marked'
+            $after = Get-Content "$dir\marked" -Raw
+            Write-Host "After marking $after"
+            if (($after | ConvertFrom-Json).marker -ne 1 -or !($after | ConvertFrom-Json).visible) { throw 'Cannot find a marked first window' }
+            if (!$owner.WaitForExit(8000) -or $owner.ExitCode -ne 0) { throw 'Installer did not exit' }
+            Write-Host "From signal to exit $($timer.ElapsedMilliseconds) ms"
+            if (!$banner.WaitForExit(5000) -or !$second.WaitForExit(5000) -or $app.HasExited) { throw 'Unexpected process ownership' }
+            Write-Host "PASS: second process exited, first window marked and still running"
+          } finally {
+            foreach ($log in 'started','failure','errors.txt','output.txt') {
+              if (Test-Path "$dir\$log") { Get-Content "$dir\$log" -Tail 15 }
+            }
+            if ($app -and !$app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+            if ($second -and !$second.HasExited) { $second.Kill($true); $second.WaitForExit() }
+            if ($owner -and !$owner.HasExited) { $owner.Kill($true); $owner.WaitForExit() }
+          }
+      - uses: actions/upload-artifact@v7.0.1
+        if: '!cancelled()'
+        with:
+          name: restart-windows-${{ matrix.scenario }}
+          path: ${{ env.PROBE }}/*.png
+          retention-days: 5
+          if-no-files-found: error
