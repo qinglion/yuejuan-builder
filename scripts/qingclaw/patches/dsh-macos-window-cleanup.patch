@@ -1,13 +1,12 @@
 diff --git a/packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift b/packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift
 --- a/packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift
 +++ b/packages/experimental/cua-macos/native/Sources/CuaNative/WindowShow.swift
-@@ -356,5 +356,5 @@
+@@ -356,4 +356,4 @@
      func unhide(windowIDs: [UInt32], on worker: isolated AXWorker) async throws {
          try checkTarget()
 -        try await withCleanup(on: worker) {
 +        do {
              try await ApplicationCatalog.unhideForShow(owner)
-             let until = min(deadline, ContinuousClock.now + .seconds(animation))
 @@ -364,16 +364,14 @@
              }
              try await restoreFocus(on: worker)

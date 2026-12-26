@@ -1,9 +1,13 @@
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -479,6 +479,23 @@
+@@ -475,7 +475,24 @@
+     await signedStage('preflight', async () => {
+       await prepareWindowsSignatureCacheDirectory(resolveWindowsSignatureCacheDirectory(environment))
+       await run.run('preflight:windows-signing', process.execPath,
+         ['--import', 'tsx/esm', join(APP_ROOT, 'scripts/windows-signing-preflight.ts')],
          { cwd: APP_ROOT, env: electronBuilderEnv, timeoutMs: 60_000 })
      })
-   }
++  }
 +  // The cloud signer runs in separate CI steps so build subprocesses never inherit its credentials.
 +  const cloudStage = environment.QINGCLAW_WINDOWS_BUILD_STAGE
 +  if (cloudStage !== undefined) {
@@ -20,10 +24,7 @@
 +      return
 +    }
 +    if (cloudStage !== 'primary') throw new Error(`Unknown QingClaw Windows build stage: ${cloudStage}`)
-+  }
-   await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'], buildEnv, REPOSITORY_ROOT)
-   if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
-   let preparationFailure: { error: unknown } | undefined
+   }
 @@ -527,7 +544,7 @@
      ], buildEnv, REPOSITORY_ROOT)
    }
