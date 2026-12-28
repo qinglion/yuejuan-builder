@@ -27,9 +27,9 @@ for (const [platform, id] of [['macos', '123'], ['windows', '456']]) {
     conclusion: 'success', path, display_title: `qingclaw-${platform} (${version}, production, stable) [develop ${client}]`,
     head_sha: builder, run_attempt: 1 }
   const jobs = (id === '123' ? ['Package mac-arm64', 'Package mac-x64'] : ['Package Windows x64'])
-    .map(name => ({ name, conclusion: 'success',
+    .map(name => ({ name, conclusion: 'success', run_id: Number(id), head_sha: builder, run_attempt: 1, status: 'completed',
       steps: names.map(name => ({ name, conclusion: name.endsWith('to OSS') ? 'skipped' : 'success' })) }))
-  api[id + '/attempts/1/jobs?per_page=100'] = { jobs }
+  api[id + '/jobs?filter=all&per_page=100'] = { jobs, total_count: jobs.length }
 }
 const expected = verifyRuns(env, path => api[path])
 for (const change of [{ QINGCLAW_CHANNEL: 'stable' }, { QINGCLAW_CHANNEL: 'nightly' }, { QINGCLAW_DSH_SHA: builder },
@@ -47,6 +47,35 @@ for (const step of ['Sign Windows assembled files', 'Package, sign, and notarize
   }
   assert.throws(() => verifyRuns(env, path => altered[path]))
 }
+
+// GitHub reran only Intel after a network failure. Order of jobs is not significant.
+const retry = structuredClone(api)
+retry['123'].run_attempt = 2
+const macJobs = retry['123/jobs?filter=all&per_page=100']
+const intel = macJobs.jobs[1]
+macJobs.jobs.unshift({ ...structuredClone(intel), run_attempt: 2 })
+intel.conclusion = 'failure'
+macJobs.total_count++
+const resumed = verifyRuns(env, path => retry[path])
+assert.deepEqual(resumed.runs, {
+  'mac-arm64': { run: '123', attempt: '1' },
+  'mac-x64': { run: '123', attempt: '2' },
+  'win-x64': { run: '456', attempt: '1' },
+})
+for (const change of [{ run_id: 456 }, { head_sha: client }, { run_attempt: 3 }, { status: 'queued' },
+  { run_attempt: 1 }, { conclusion: 'failure' }, { conclusion: 'cancelled' }, { steps: [] }]) {
+  const latest = macJobs.jobs[0]
+  macJobs.jobs[0] = { ...latest, ...change }
+  // An older successful job must never mask a failed or ambiguous latest job.
+  intel.conclusion = 'success'
+  assert.throws(() => verifyRuns(env, path => retry[path]))
+  macJobs.jobs[0] = latest
+}
+macJobs.total_count++
+assert.throws(() => verifyRuns(env, path => retry[path]))
+macJobs.total_count--
+retry['123'].run_attempt = 3
+assert.throws(() => verifyRuns(env, path => retry[path]))
 
 const stable = ['arm64/stable-mac.yml', 'x64/stable-mac.yml', 'win-x64/stable.yml', 'win-x64/nightly.yml']
 const feeds = ['arm64/develop-mac.yml', 'x64/develop-mac.yml', 'win-x64/develop.yml']
@@ -110,6 +139,13 @@ try {
   execFileSync('bash', ['scripts/qingclaw/verify-retained-updates.sh', dir], { env: { ...process.env, QINGCLAW_VERSION: version } })
   const candidate = await plan(dir, expected)
   await assert.rejects(plan(dir, { ...expected, builder: client }))
+  await assert.rejects(plan(dir, resumed)) // stale Intel receipt
+  const proof = join(dir, 'x64', 'receipt.json')
+  const original = readFileSync(proof, 'utf8')
+  await writeFile(proof, JSON.stringify({ ...JSON.parse(original), attempt: '2' }))
+  assert.deepEqual(await plan(dir, resumed), candidate)
+  await assert.rejects(plan(dir, expected))
+  await writeFile(proof, original)
   const fixture1 = fixture()
   fixture1.failAt = 8
   await assert.rejects(distribute(candidate, fixture1.store), /OSS put-object failed/)

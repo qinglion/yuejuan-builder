@@ -31,7 +31,7 @@ export async function plan(directory, expected) {
       const key = win ? name : name.endsWith('.dmg') ? name.replace('-mac-', '-macos-') : dir + '/' + name
       files.push({ key, file, digest: hashes[name], type: types[name.split('.').at(-1)] })
     }
-    assert.deepEqual(receipt, { version, target, client, builder, ...runs[win ? 'windows' : 'macos'], files: hashes },
+    assert.deepEqual(receipt, { version, target, client, builder, ...runs[target], files: hashes },
       `Wrong build, attempt or package digest for ${target}`)
     // Only the eight payloads are copied. Generate the three public manifests from those bytes.
     const binary = join(folder, names[0])
