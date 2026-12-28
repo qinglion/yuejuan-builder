@@ -61,7 +61,17 @@ export function verifyRuns(env, query) {
       }
       const upload = windows ? 'Upload installer and feed to OSS' : 'Upload signed package to OSS'
       assert.equal(job.steps.find(s => s.name === upload)?.conclusion, 'skipped', upload)
-      expected.runs[target] = { run: id, attempt: String(job.run_attempt) }
+      // GitHub copies completed jobs to a partial rerun, including the original timestamps.
+      // Check the newest job first. Only an identical execution can supply its receipt.
+      const sameExecution = matches.filter(entry => entry.started_at === job.started_at &&
+        entry.completed_at === job.completed_at && entry.runner_id === job.runner_id)
+      const originals = sameExecution.filter(entry => Date.parse(entry.created_at) <= Date.parse(entry.completed_at))
+      assert.equal(originals.length, 1, 'Expected one original execution for ' + name)
+      const [original] = originals
+      assert.equal(original.status, 'completed')
+      assert.equal(original.conclusion, 'success')
+      assert.deepEqual(original.steps, job.steps, 'Retried job differs from original execution')
+      expected.runs[target] = { run: id, attempt: String(original.run_attempt) }
     }
     assert.ok(targets.some(t => expected.runs[t].attempt === String(run.run_attempt)), 'No build in latest attempt')
   }

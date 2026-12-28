@@ -28,6 +28,7 @@ for (const [platform, id] of [['macos', '123'], ['windows', '456']]) {
     head_sha: builder, run_attempt: 1 }
   const jobs = (id === '123' ? ['Package mac-arm64', 'Package mac-x64'] : ['Package Windows x64'])
     .map(name => ({ name, conclusion: 'success', run_id: Number(id), head_sha: builder, run_attempt: 1, status: 'completed',
+      runner_id: 8, started_at: '2026-12-28T12:01:00Z', completed_at: '2026-12-28T12:30:01Z', created_at: '2026-12-28T12:00:57Z',
       steps: names.map(name => ({ name, conclusion: name.endsWith('to OSS') ? 'skipped' : 'success' })) }))
   api[id + '/jobs?filter=all&per_page=100'] = { jobs, total_count: jobs.length }
 }
@@ -53,7 +54,8 @@ const retry = structuredClone(api)
 retry['123'].run_attempt = 2
 const macJobs = retry['123/jobs?filter=all&per_page=100']
 const intel = macJobs.jobs[1]
-macJobs.jobs.unshift({ ...structuredClone(intel), run_attempt: 2 })
+macJobs.jobs.unshift({ ...structuredClone(intel), run_attempt: 2, started_at: '2026-12-28T13:19:00Z',
+  created_at: '2026-12-28T13:18:51Z', completed_at: '2026-12-28T14:30:01Z' })
 intel.conclusion = 'failure'
 macJobs.total_count++
 const resumed = verifyRuns(env, path => retry[path])
@@ -71,6 +73,22 @@ for (const change of [{ run_id: 456 }, { head_sha: client }, { run_attempt: 3 },
   assert.throws(() => verifyRuns(env, path => retry[path]))
   macJobs.jobs[0] = latest
 }
+// Live Actions also lists a copy of the already successful job with a new ID and
+// attempt number. It retains the old execution times, runner and every step.
+const arm = macJobs.jobs.find(job => job.name === 'Package mac-arm64')
+Object.assign(arm, { runner_id: 17, started_at: '2026-12-28T10:51:04Z', completed_at: '2026-12-28T11:43:40Z',
+  created_at: '2026-12-28T10:51:02Z' })
+const copy = { ...structuredClone(arm), created_at: '2026-12-28T13:18:51Z', run_attempt: 2 }
+macJobs.jobs.push(copy)
+macJobs.total_count++
+assert.deepEqual(verifyRuns(env, path => retry[path]), resumed)
+for (const change of [{ runner_id: 42 }, { completed_at: '2026-12-28T12:43:40Z' },
+  { conclusion: 'failure' }, { steps: copy.steps.slice(1) }]) {
+  macJobs.jobs[macJobs.jobs.length - 1] = { ...copy, ...change }
+  assert.throws(() => verifyRuns(env, path => retry[path]))
+}
+macJobs.jobs.pop()
+macJobs.total_count--
 macJobs.total_count++
 assert.throws(() => verifyRuns(env, path => retry[path]))
 macJobs.total_count--
