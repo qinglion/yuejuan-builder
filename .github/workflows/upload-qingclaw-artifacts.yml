@@ -36,11 +36,6 @@ on:
         description: 'Full reviewed release commit for a develop publication only'
         required: false
         type: string
-      withdraw_long_rc:
-        description: 'Withdraw only the verified 0.4.0-rc.1.20261228.3 preview'
-        required: false
-        type: boolean
-        default: false
       publish:
         description: 'Upload the retained artifacts to OSS'
         required: true
@@ -54,35 +49,8 @@ permissions:
   contents: read
 
 jobs:
-  withdraw:
-    if: ${{ inputs.withdraw_long_rc && inputs.publish && inputs.channel == 'develop' && inputs.quality == 'stable' && github.ref == 'refs/heads/ci/qingclaw-develop-1228' && inputs.version == '0.4.0-rc.1.20261228.3' && inputs.run_id == '52279368700' && inputs.windows_run_id == '52272895616' }}
-    name: Withdraw one verified preview without touching production feeds
-    runs-on: ubuntu-latest
-    concurrency:
-      group: qingclaw-artifact-upload-stable-stable
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.3'
-      - run: |
-          source ./utils.sh
-          ensure_ossutil
-          echo "$PWD/bin" >> "$GITHUB_PATH"
-      - name: Reset only the three pinned develop feeds to their stable counterparts
-        env:
-          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
-          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
-          OSS_BUCKET_NAME: ${{ secrets.OSS_BUCKET_NAME }}
-          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
-          OSS_REGION: ${{ secrets.OSS_REGION }}
-        run: node scripts/qingclaw/withdraw-long-rc.mjs
-
   develop:
-    if: ${{ ! inputs.withdraw_long_rc && (inputs.channel == 'develop' || github.ref == 'refs/heads/ci/qingclaw-develop-1228') }}
+    if: ${{ inputs.channel == 'develop' || github.ref == 'refs/heads/ci/qingclaw-develop-1228' }}
     name: Verify or distribute a retained develop preview
     runs-on: ubuntu-latest
     concurrency:
@@ -148,7 +116,7 @@ jobs:
         run: node scripts/qingclaw/distribute-preview.mjs --publish
 
   upload:
-    if: ${{ ! inputs.withdraw_long_rc && inputs.channel != 'develop' && github.ref != 'refs/heads/ci/qingclaw-develop-1228' }}
+    if: ${{ inputs.channel != 'develop' && github.ref != 'refs/heads/ci/qingclaw-develop-1228' }}
     name: Upload retained QingClaw artifacts
     runs-on: ubuntu-latest
     concurrency:
