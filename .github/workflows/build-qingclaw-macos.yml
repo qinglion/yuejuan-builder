@@ -32,13 +32,22 @@ on:
         description: 'Optional 32-char hex test deployment ID; generated from this run when blank'
         required: false
         type: string
+      develop_preview:
+        description: 'Retain only a signed production-identity preview of the reviewed beta HEAD SHA'
+        required: true
+        type: boolean
+        default: false
       publish:
         description: 'Publish updater files and fixed website installer to d.qinglion.com'
         required: true
         type: boolean
-        default: true
+        default: false
 
-run-name: qingclaw-macos (${{ inputs.version }}, ${{ inputs.deployment }}, ${{ inputs.channel }})
+run-name: qingclaw-macos (${{ inputs.version }}, ${{ inputs.deployment }}, ${{ inputs.channel }})${{ inputs.develop_preview && format(' [develop {0}]', inputs.dsh_ref) || '' }}
+
+env:
+  DEVELOP_PREVIEW: ${{ inputs.develop_preview }}
+  REQUESTED_PUBLISH: ${{ inputs.publish }}
 
 permissions:
   contents: read
@@ -61,6 +70,12 @@ jobs:
           QINGCLAW_DEPLOYMENT: ${{ inputs.deployment }}
           QINGCLAW_CHANNEL: ${{ inputs.channel }}
 
+      - name: Checkout preview guard
+        if: ${{ inputs.develop_preview }}
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Resolve trusted QingClaw DSH commit
         uses: actions/checkout@v4
         with:
@@ -78,21 +93,30 @@ jobs:
         env:
           QINGCLAW_DEPLOYMENT: ${{ inputs.deployment }}
           QINGCLAW_DSH_REF: ${{ inputs.dsh_ref }}
+          QINGCLAW_CHANNEL: ${{ inputs.channel }}
+          QINGCLAW_VERSION: ${{ inputs.version }}
         run: |
-          # Production builds use commits on release. Explicit test builds use commits on beta.
-          if [[ "${QINGCLAW_DEPLOYMENT}" == "production" ]]; then
-            trusted_ref='release'
-            if [[ "${QINGCLAW_DSH_REF}" != "release" && "${QINGCLAW_DSH_REF}" != dsh-v* ]]; then
-              echo 'Production releases must build the release branch or a dsh-v* tag' >&2
+          if [[ "$DEVELOP_PREVIEW" == true ]]; then
+            bash ../scripts/qingclaw/check-preview.sh
+          elif [[ "$GITHUB_REF" == "refs/heads/ci/qingclaw-develop-1228" ]]; then
+            echo "This branch accepts retain-only previews only" >&2
+            exit 1
+          else
+            # Production builds use commits on release. Explicit test builds use commits on beta.
+            if [[ "${QINGCLAW_DEPLOYMENT}" == "production" ]]; then
+              trusted_ref='release'
+              if [[ "${QINGCLAW_DSH_REF}" != "release" && "${QINGCLAW_DSH_REF}" != dsh-v* ]]; then
+                echo 'Production releases must build the release branch or a dsh-v* tag' >&2
+                exit 1
+              fi
+            else
+              trusted_ref='beta'
+            fi
+            git fetch --no-tags origin "refs/heads/${trusted_ref}:refs/remotes/origin/${trusted_ref}"
+            if ! git merge-base --is-ancestor HEAD "origin/${trusted_ref}"; then
+              echo "Selected DSH ref is not part of ${trusted_ref}; refusing to expose release credentials" >&2
               exit 1
             fi
-          else
-            trusted_ref='beta'
-          fi
-          git fetch --no-tags origin "refs/heads/${trusted_ref}:refs/remotes/origin/${trusted_ref}"
-          if ! git merge-base --is-ancestor HEAD "origin/${trusted_ref}"; then
-            echo "Selected DSH ref is not part of ${trusted_ref}; refusing to expose release credentials" >&2
-            exit 1
           fi
           echo "sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
 
@@ -134,6 +158,14 @@ jobs:
           token: ${{ inputs.deployment == 'production' && secrets.STRONGER_GITHUB_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Recheck preview source before signing
+        if: ${{ inputs.develop_preview }}
+        working-directory: qingclaw-dsh
+        shell: bash
+        env:
+          QINGCLAW_DSH_REF: ${{ inputs.dsh_ref }}
+        run: bash ../scripts/qingclaw/check-preview.sh
 
       - name: Apply QingClaw packaging patch
         working-directory: qingclaw-dsh
@@ -241,10 +273,32 @@ jobs:
           extracted="$(mktemp -d "${RUNNER_TEMP}/qingclaw-flock.XXXXXX")"
           trap 'rm -rf "${extracted}"' EXIT
           ditto -x -k "${artifacts}/qingclaw-${QINGCLAW_VERSION}-mac-${QINGCLAW_ARCH}.zip" "${extracted}"
+          if [[ "$DEVELOP_PREVIEW" == true ]]; then
+            codesign --verify --deep --strict "${extracted}/青狮龙虾.app"
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "${extracted}/青狮龙虾.app/Contents/Info.plist")" = com.qinglion.qingclaw
+          fi
           node "${GITHUB_WORKSPACE}/scripts/qingclaw/verify-macos-flock.mjs" "${extracted}/青狮龙虾.app" "${QINGCLAW_ARCH}"
 
+      - name: Bind preview files to the checked-out commits
+        if: ${{ inputs.develop_preview }}
+        env:
+          QINGCLAW_DSH_REF: ${{ inputs.dsh_ref }}
+          PREVIEW_TARGET: ${{ matrix.target }}
+          PREVIEW_DIRECTORY: qingclaw-dsh/apps/desktop/.desktop-build/targets/${{ matrix.target }}/artifacts
+        run: node scripts/qingclaw/retain-preview.mjs
+
+      - name: Retain verified preview
+        if: ${{ inputs.develop_preview }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: qingclaw-develop-${{ inputs.version }}-${{ matrix.target }}
+          path: develop-archive/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
       - name: Upload signed package to OSS
-        if: ${{ inputs.publish }}
+        if: ${{ inputs.publish && !inputs.develop_preview && github.ref != 'refs/heads/ci/qingclaw-develop-1228' }}
         working-directory: qingclaw-dsh
         env:
           QINGCLAW_VERSION: ${{ inputs.version }}
@@ -266,7 +320,7 @@ jobs:
       # OSS publication above, so a GitHub artifact outage must not fail a build
       # whose installers are already live.
       - name: Retain signed package for aggregate publication
-        if: ${{ always() }}
+        if: ${{ always() && !inputs.develop_preview }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:

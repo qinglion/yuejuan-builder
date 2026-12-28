@@ -148,7 +148,7 @@ ARGV.each do |path|
   abort "#{path}: publish must be a boolean input" unless inputs.fetch('publish').fetch('type') == 'boolean'
   steps = config.fetch('jobs').fetch('package').fetch('steps')
   uploads = steps.select { |step| step['run'].to_s.include?('scripts/qingclaw/upload-desktop') }
-  unless uploads.length == 1 && uploads.first['if'] == '${{ inputs.publish }}'
+  unless uploads.length == 1 && uploads.first['if'] == "${{ inputs.publish && !inputs.develop_preview && github.ref != 'refs/heads/ci/qingclaw-develop-1228' }}"
     abort "#{path}: OSS upload must be guarded by the publish input"
   end
   { 'deployment' => 'production', 'channel' => 'stable', 'dsh_ref' => 'release' }.each do |name, expected|

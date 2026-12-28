@@ -31,13 +31,22 @@ on:
       test_release_id:
         description: 'Optional 32-char hex test deployment ID; generated from this run when blank'
         required: false
+      develop_preview:
+        description: 'Retain only a signed production-identity preview of the reviewed beta HEAD SHA'
+        required: true
+        type: boolean
+        default: false
       publish:
         description: 'Upload the installer and feed to d.qinglion.com'
         required: true
         type: boolean
-        default: true
+        default: false
 
-run-name: qingclaw-windows (${{ inputs.version }}, ${{ inputs.deployment }}, ${{ inputs.channel }})
+run-name: qingclaw-windows (${{ inputs.version }}, ${{ inputs.deployment }}, ${{ inputs.channel }})${{ inputs.develop_preview && format(' [develop {0}]', inputs.dsh_ref) || '' }}
+
+env:
+  DEVELOP_PREVIEW: ${{ inputs.develop_preview }}
+  REQUESTED_PUBLISH: ${{ inputs.publish }}
 
 permissions:
   contents: read
@@ -98,20 +107,27 @@ jobs:
           QINGCLAW_DEPLOYMENT: ${{ inputs.deployment }}
           QINGCLAW_DSH_REF: ${{ inputs.dsh_ref }}
         run: |
-          # Production builds use commits on release. Explicit test builds use commits on beta.
-          if [[ "${QINGCLAW_DEPLOYMENT}" == "production" ]]; then
-            trusted_ref='release'
-            if [[ "${QINGCLAW_DSH_REF}" != "release" && "${QINGCLAW_DSH_REF}" != dsh-v* ]]; then
-              echo 'Production releases must build the release branch or a dsh-v* tag' >&2
+          if [[ "$DEVELOP_PREVIEW" == true ]]; then
+            bash ../scripts/qingclaw/check-preview.sh
+          elif [[ "$GITHUB_REF" == "refs/heads/ci/qingclaw-develop-1228" ]]; then
+            echo "This branch accepts retain-only previews only" >&2
+            exit 1
+          else
+            # Production builds use commits on release. Explicit test builds use commits on beta.
+            if [[ "${QINGCLAW_DEPLOYMENT}" == "production" ]]; then
+              trusted_ref='release'
+              if [[ "${QINGCLAW_DSH_REF}" != "release" && "${QINGCLAW_DSH_REF}" != dsh-v* ]]; then
+                echo 'Production releases must build the release branch or a dsh-v* tag' >&2
+                exit 1
+              fi
+            else
+              trusted_ref='beta'
+            fi
+            git fetch --no-tags origin "refs/heads/${trusted_ref}:refs/remotes/origin/${trusted_ref}"
+            if ! git merge-base --is-ancestor HEAD "origin/${trusted_ref}"; then
+              echo "Selected DSH ref is not part of ${trusted_ref}; refusing to expose release credentials" >&2
               exit 1
             fi
-          else
-            trusted_ref='beta'
-          fi
-          git fetch --no-tags origin "refs/heads/${trusted_ref}:refs/remotes/origin/${trusted_ref}"
-          if ! git merge-base --is-ancestor HEAD "origin/${trusted_ref}"; then
-            echo "Selected DSH ref is not part of ${trusted_ref}; refusing to expose release credentials" >&2
-            exit 1
           fi
 
       - name: Apply QingClaw packaging patch
@@ -403,8 +419,26 @@ jobs:
           path: ${{ env.QINGCLAW_SIGNING_CACHE }}
           key: qingclaw-win-sign-v1-${{ hashFiles('scripts/qingclaw/windows-publisher.pem') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: Bind preview files to the checked-out commits
+        if: ${{ inputs.develop_preview }}
+        env:
+          QINGCLAW_DSH_REF: ${{ inputs.dsh_ref }}
+          PREVIEW_TARGET: win-x64
+          PREVIEW_DIRECTORY: ${{ env.QINGCLAW_WIN_OUTPUT }}
+        run: node scripts/qingclaw/retain-preview.mjs
+
+      - name: Retain verified preview
+        if: ${{ inputs.develop_preview }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: qingclaw-develop-${{ inputs.version }}-win-x64
+          path: develop-archive/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
       - name: Upload installer and feed to OSS
-        if: ${{ inputs.publish }}
+        if: ${{ inputs.publish && !inputs.develop_preview && github.ref != 'refs/heads/ci/qingclaw-develop-1228' }}
         shell: bash
         env:
           QINGCLAW_ARTIFACTS_DIR: ${{ env.QINGCLAW_WIN_OUTPUT }}
@@ -419,7 +453,7 @@ jobs:
 
       # Keep a verified installer available even if publication itself failed.
       - name: Retain Windows artifacts
-        if: ${{ !cancelled() && steps.verify_installer.outcome == 'success' }}
+        if: ${{ !inputs.develop_preview && !cancelled() && steps.verify_installer.outcome == 'success' }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
