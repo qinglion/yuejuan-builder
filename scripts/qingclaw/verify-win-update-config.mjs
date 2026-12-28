@@ -1,5 +1,6 @@
 /** Check the two update configurations inside the final Windows x64 installer. */
 import assert from 'node:assert/strict'
+import { verifyIdentity } from './verify-preview-identity.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -26,6 +27,7 @@ try {
 
   const manifest = await readAsarJson(join(directory, 'app.asar'), 'package.json')
   const feed = yaml.load(await readFile(join(directory, 'app-update.yml'), 'utf8'))
+  if (process.env.DEVELOP_PREVIEW === 'true') verifyIdentity(manifest, feed, process.env.QINGCLAW_VERSION, 'win-x64')
   assert.equal(manifest.dshDesktopUpdateChannel, QINGCLAW_CHANNEL, 'app.asar/package.json dshDesktopUpdateChannel')
   assert.equal(feed.channel, QINGCLAW_CHANNEL, 'app-update.yml channel')
   assert.equal(feed.url, QINGCLAW_WIN_UPDATE_URL, 'app-update.yml url')

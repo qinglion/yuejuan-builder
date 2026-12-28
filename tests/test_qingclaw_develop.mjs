@@ -15,7 +15,7 @@ const dir = await mkdtemp(join(tmpdir(), 'develop-local-'))
 const version = '0.4.0-rc.1.20261228.3', client = 'a'.repeat(40), builder = 'b'.repeat(40)
 const env = { GITHUB_REF: 'refs/heads/' + branch, GITHUB_REPOSITORY: 'qinglion/yuejuan-builder',
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: builder, GITHUB_RUN_ATTEMPT: '1',
-  QINGCLAW_VERSION: version, QINGCLAW_DSH_REF: client, DEVELOP_PREVIEW: 'true', REQUESTED_PUBLISH: 'false',
+  QINGCLAW_VERSION: version, QINGCLAW_DSH_SHA: client, DEVELOP_PREVIEW: 'true', REQUESTED_PUBLISH: 'false',
   QINGCLAW_DEPLOYMENT: 'production', QINGCLAW_CHANNEL: 'develop', QINGCLAW_QUALITY: 'stable',
   BUILD_RUN_ID: '123', WINDOWS_RUN_ID: '456' }
 const api = {}
@@ -32,7 +32,7 @@ for (const [platform, id] of [['macos', '123'], ['windows', '456']]) {
   api[id + '/attempts/1/jobs?per_page=100'] = { jobs }
 }
 const expected = verifyRuns(env, path => api[path])
-for (const change of [{ QINGCLAW_CHANNEL: 'stable' }, { QINGCLAW_CHANNEL: 'nightly' }, { QINGCLAW_DSH_REF: builder },
+for (const change of [{ QINGCLAW_CHANNEL: 'stable' }, { QINGCLAW_CHANNEL: 'nightly' }, { QINGCLAW_DSH_SHA: builder },
   { GITHUB_REF: 'refs/heads/main' }, { WINDOWS_RUN_ID: '' }]) {
   assert.throws(() => verifyRuns({ ...env, ...change }, path => api[path]))
 }

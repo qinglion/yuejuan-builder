@@ -37,7 +37,7 @@ export async function retain(env, client, builder, dest) {
   assert.equal(env.QINGCLAW_DEPLOYMENT, 'production')
   assert.equal(env.QINGCLAW_CHANNEL, 'stable')
   assert.match(client, /^[a-f0-9]{40}$/)
-  assert.equal(client, env.QINGCLAW_DSH_REF)
+  assert.equal(client, env.QINGCLAW_DSH_SHA)
   assert.equal(builder, env.GITHUB_SHA)
   const files = {}
   await mkdir(dest)

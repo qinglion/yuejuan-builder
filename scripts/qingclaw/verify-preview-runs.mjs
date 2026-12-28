@@ -8,7 +8,7 @@ import { branch, versionPattern } from './retain-preview.mjs'
 const repository = 'qinglion/yuejuan-builder'
 
 export function verifyRuns(env, query) {
-  const { QINGCLAW_VERSION: version, QINGCLAW_DSH_REF: client, BUILD_RUN_ID: mac, WINDOWS_RUN_ID: win } = env
+  const { QINGCLAW_VERSION: version, QINGCLAW_DSH_SHA: client, BUILD_RUN_ID: mac, WINDOWS_RUN_ID: win } = env
   assert.equal(env.GITHUB_REPOSITORY, repository)
   assert.equal(env.GITHUB_REF, 'refs/heads/' + branch)
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch')
@@ -57,8 +57,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // A later distribution-only commit is fine. Never accept another build recipe.
   execFileSync('git', ['merge-base', '--is-ancestor', expected.builder, 'HEAD'])
   execFileSync('git', ['diff', '--quiet', expected.builder, 'HEAD', '--',
-    '.github/workflows/build-qingclaw-*.yml', 'scripts/qingclaw/check-preview.sh',
-    'scripts/qingclaw/retain-preview.mjs', 'scripts/qingclaw/patches', 'scripts/qingclaw/apply-packaging-patches.sh'])
+    '.github/workflows/build-qingclaw-*.yml', 'scripts/', ':(exclude)scripts/qingclaw/distribute-preview.mjs',
+    ':(exclude)scripts/qingclaw/preview-oss.mjs', ':(exclude)scripts/qingclaw/verify-preview-runs.mjs'])
   writeFileSync('expected.json', JSON.stringify(expected), { flag: 'wx' })
   console.log('Verified preview builds:', expected)
 }

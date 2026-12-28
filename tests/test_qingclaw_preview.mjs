@@ -1,40 +1,69 @@
-/** Offline workflow guard and receipt tests. No checkout or network operations. */
+/** Offline workflow guard and receipt tests. Use an isolated, local-only Git fixture. */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { verifyIdentity } from '../scripts/qingclaw/verify-preview-identity.mjs'
 import { branch, checksum, payloads, retain, targets } from '../scripts/qingclaw/retain-preview.mjs'
 
 const dir = await mkdtemp(join(tmpdir(), 'qingclaw-preview-'))
 const version = '0.4.0-rc.1.20261228.3'
-const client = 'a'.repeat(40)
+const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+git('init', '-q', '-b', 'release')
+git('remote', 'add', 'origin', dir)
+const commit = message => {
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false',
+    'commit', '-q', '--allow-empty', '-m', message)
+  return git('rev-parse', 'HEAD')
+}
+const previous = commit('previous')
+git('tag', 'dsh-v0.3.0', previous)
+const client = commit('current')
+git('tag', 'dsh-v0.4.0', client)
 const builder = 'b'.repeat(40)
 const env = {
   GITHUB_REF: 'refs/heads/' + branch, GITHUB_REPOSITORY: 'qinglion/yuejuan-builder',
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: builder, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1',
-  QINGCLAW_VERSION: version, QINGCLAW_DSH_REF: client, DEVELOP_PREVIEW: 'true', REQUESTED_PUBLISH: 'false',
+  QINGCLAW_VERSION: version, QINGCLAW_DSH_REF: 'release', QINGCLAW_DSH_SHA: client, DEVELOP_PREVIEW: 'true', REQUESTED_PUBLISH: 'false',
   QINGCLAW_DEPLOYMENT: 'production', QINGCLAW_CHANNEL: 'stable', PREVIEW_DIRECTORY: dir,
-  HEAD_SHA: client, TIP_SHA: client, PATH: dir + ':/usr/bin:/bin',
+  PATH: process.env.PATH, GIT_ALLOW_PROTOCOL: 'file', HOME: dir,
 }
 try {
-  await writeFile(join(dir, 'git'), `#!/bin/bash
-case "$*" in
-  'fetch --no-tags origin refs/heads/beta:refs/remotes/origin/beta') exit 0 ;;
-  'rev-parse HEAD') echo "$HEAD_SHA" ;;
-  'rev-parse origin/beta') echo "$TIP_SHA" ;;
-  *) exit 2 ;;
-esac
-`, { mode: 0o700 })
-  function guard(change) {
-    return spawnSync('bash', ['scripts/qingclaw/check-preview.sh'], { env: { ...env, ...change } }).status
+  function guard(change, valid = false) {
+    const result = spawnSync('bash', [resolve('scripts/qingclaw/check-preview.sh')], {
+      env: { ...env, ...change }, cwd: dir, encoding: 'utf8',
+    })
+    assert.equal(result.status === 0, valid, JSON.stringify(change) + ' ' + result.stderr)
   }
-  assert.equal(guard({}), 0)
+  guard({}, true)
+  guard({ QINGCLAW_DSH_REF: 'dsh-v0.4.0' }, true)
   for (const bad of [{ GITHUB_REF: 'refs/heads/main' }, { GITHUB_REPOSITORY: 'other/repo' },
     { REQUESTED_PUBLISH: 'true' }, { DEVELOP_PREVIEW: 'false' }, { GITHUB_EVENT_NAME: 'push' },
     { QINGCLAW_DEPLOYMENT: 'test' }, { QINGCLAW_CHANNEL: 'nightly' }, { QINGCLAW_DSH_REF: 'beta' },
-    { TIP_SHA: builder }, { HEAD_SHA: builder }, { QINGCLAW_VERSION: version + '+same' }]) {
-    assert.equal(guard(bad), 1)
+    { QINGCLAW_DSH_REF: client }, { QINGCLAW_DSH_REF: 'dsh-v0.3.0' }, { QINGCLAW_DSH_REF: 'dsh-vmissing' },
+    { QINGCLAW_DSH_SHA: builder }, { QINGCLAW_DSH_SHA: '' }, { QINGCLAW_VERSION: version + '+same' }]) guard(bad)
+  git('checkout', '-q', '--detach', previous)
+  guard({ QINGCLAW_DSH_SHA: previous })
+  guard({ QINGCLAW_DSH_REF: 'dsh-v0.3.0', QINGCLAW_DSH_SHA: previous }, true)
+  const outside = commit('not on release')
+  git('tag', 'dsh-voutside', outside)
+  guard({ QINGCLAW_DSH_REF: 'dsh-voutside', QINGCLAW_DSH_SHA: outside })
+  const identity = {
+    version, dshDesktopAppId: 'com.qinglion.qingclaw', dshDesktopUpdateChannel: 'stable',
+    qingclawDesktopDeployment: 'production', qingclawPlatformOrigin: 'https://qingclaw.com',
+    qingclawInferenceOrigin: 'https://api.qingclaw.com',
+  }
+  for (const directory of ['arm64', 'x64', 'win-x64']) {
+    const feed = { channel: 'stable', provider: 'generic',
+      url: 'https://d.qinglion.com/qingclaw/stable/desktop/' + directory + '/' }
+    verifyIdentity(identity, feed, version, directory)
+    for (const field of Object.keys(identity)) {
+      assert.throws(() => verifyIdentity({ ...identity, [field]: 'test' }, feed, version, directory))
+    }
+    for (const field of Object.keys(feed)) {
+      assert.throws(() => verifyIdentity(identity, { ...feed, [field]: 'test' }, version, directory))
+    }
   }
   for (const target of targets) {
     const names = payloads(version, target)

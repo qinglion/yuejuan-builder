@@ -4,18 +4,19 @@
 
 ## 构建和保留
 
-先核对客户端已审核提交是远端 beta 当前头。分别在 `build-qingclaw-macos.yml` 和 `build-qingclaw-windows.yml` 选择同一个打包机提交、同一个客户端提交和完全相同的版本。
+先更新客户端远端引用，记录 `git rev-parse origin/release` 的结果。若用版本标签固定基线，记录对应的提交号。分别在 `build-qingclaw-macos.yml` 和 `build-qingclaw-windows.yml` 选择同一个打包机提交、同一个客户端提交和完全相同的版本。
 
 | 输入 | 值 |
 |---|---|
 | develop_preview | true |
 | publish | false |
 | deployment / channel | production / stable |
-| dsh_ref | 已审核的 beta HEAD 小写 40 位 SHA |
+| dsh_ref | `release` 或属于其历史的 `dsh-v*` 标签 |
+| dsh_sha | 上述分支或标签对应的 40 位小写客户端提交号 |
 | version | 产品 RC 版本加日期和序号，如 `0.4.0-rc.1.20261228.3` |
 | test_release_id | 留空 |
 
-两次运行须成功。保留三组 `qingclaw-develop-<version>-<target>` 制品，每组有原始安装包、更新文件和 `receipt.json`，有效期 14 天。重跑 Mac 时需重跑全部任务，使两个架构属于同一次尝试。GitHub 构建工作流展示的提交号属于打包机，客户端提交号以留存清单为准。
+打包机逐一确认检出、所选远端引用和指定提交号一致，标签还需属于 release 历史。分支推进导致不匹配时停止。Mac 从签名更新 ZIP、Windows 从签名安装包读取应用 ID、版本、服务地址和更新配置，确认使用正式配置和 stable 默认渠道。两次运行须成功。保留三组 `qingclaw-develop-<version>-<target>` 制品，每组有原始安装包、更新文件和 `receipt.json`，有效期 14 天。重跑 Mac 时需重跑全部任务，使两个架构属于同一次尝试。GitHub 构建工作流展示的提交号属于打包机，客户端提交号以留存清单为准。
 
 ## 校验和分发
 

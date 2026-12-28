@@ -33,7 +33,7 @@ on:
           - stable
         default: nightly
       dsh_sha:
-        description: 'Full reviewed beta commit for a develop publication only'
+        description: 'Full reviewed release commit for a develop publication only'
         required: false
         type: string
       publish:
@@ -58,7 +58,7 @@ jobs:
       cancel-in-progress: false
     env:
       QINGCLAW_VERSION: ${{ inputs.version }}
-      QINGCLAW_DSH_REF: ${{ inputs.dsh_sha }}
+      QINGCLAW_DSH_SHA: ${{ inputs.dsh_sha }}
       BUILD_RUN_ID: ${{ inputs.run_id }}
       WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
       QINGCLAW_QUALITY: ${{ inputs.quality }}

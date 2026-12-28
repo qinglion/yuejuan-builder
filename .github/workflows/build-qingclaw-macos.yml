@@ -32,8 +32,12 @@ on:
         description: 'Optional 32-char hex test deployment ID; generated from this run when blank'
         required: false
         type: string
+      dsh_sha:
+        description: 'Full reviewed release commit required for a develop preview'
+        required: false
+        type: string
       develop_preview:
-        description: 'Retain only a signed production-identity preview of the reviewed beta HEAD SHA'
+        description: 'Retain only a signed production-identity preview from release'
         required: true
         type: boolean
         default: false
@@ -43,9 +47,10 @@ on:
         type: boolean
         default: false
 
-run-name: qingclaw-macos (${{ inputs.version }}, ${{ inputs.deployment }}, ${{ inputs.channel }})${{ inputs.develop_preview && format(' [develop {0}]', inputs.dsh_ref) || '' }}
+run-name: qingclaw-macos (${{ inputs.version }}, ${{ inputs.deployment }}, ${{ inputs.channel }})${{ inputs.develop_preview && format(' [develop {0}]', inputs.dsh_sha) || '' }}
 
 env:
+  QINGCLAW_DSH_SHA: ${{ inputs.dsh_sha }}
   DEVELOP_PREVIEW: ${{ inputs.develop_preview }}
   REQUESTED_PUBLISH: ${{ inputs.publish }}
 
@@ -276,13 +281,13 @@ jobs:
           if [[ "$DEVELOP_PREVIEW" == true ]]; then
             codesign --verify --deep --strict "${extracted}/青狮龙虾.app"
             test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "${extracted}/青狮龙虾.app/Contents/Info.plist")" = com.qinglion.qingclaw
+            node "${GITHUB_WORKSPACE}/scripts/qingclaw/verify-preview-identity.mjs" "${extracted}/青狮龙虾.app/Contents/Resources"
           fi
           node "${GITHUB_WORKSPACE}/scripts/qingclaw/verify-macos-flock.mjs" "${extracted}/青狮龙虾.app" "${QINGCLAW_ARCH}"
 
       - name: Bind preview files to the checked-out commits
         if: ${{ inputs.develop_preview }}
         env:
-          QINGCLAW_DSH_REF: ${{ inputs.dsh_ref }}
           PREVIEW_TARGET: ${{ matrix.target }}
           PREVIEW_DIRECTORY: qingclaw-dsh/apps/desktop/.desktop-build/targets/${{ matrix.target }}/artifacts
         run: node scripts/qingclaw/retain-preview.mjs
