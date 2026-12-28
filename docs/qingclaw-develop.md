@@ -1,6 +1,6 @@
-# 青狮龙虾桌面开发版
+# 青狮龙虾桌面内测版
 
-在打包机 `ci/qingclaw-develop-1228` 分支复用已登记的三个手动工作流。分支只能构建试用制品和更新开发版清单。两个平台都用正式应用身份、服务地址和默认 stable 更新源。原有正式发布分支和签名流程保持独立。
+在打包机 `ci/qingclaw-develop-1228` 分支复用已登记的三个手动工作流。分支只能构建试用制品和更新内测版清单。两个平台都用正式应用身份、服务地址和默认 stable 更新源。原有正式发布分支和签名流程保持独立。
 
 ## 构建和保留
 
@@ -18,11 +18,13 @@
 
 打包机逐一确认检出、所选远端引用和指定提交号一致，标签还需属于 release 历史。分支推进导致不匹配时停止。Mac 从签名更新 ZIP、Windows 从签名安装包读取应用 ID、版本、服务地址和更新配置，确认使用正式配置和 stable 默认渠道。两次运行须成功。保留三组 `qingclaw-develop-<version>-<target>` 制品，每组有原始安装包、更新文件和 `receipt.json`，有效期 14 天。重跑 Mac 时需重跑全部任务，使两个架构属于同一次尝试。GitHub 构建工作流展示的提交号属于打包机，客户端提交号以留存清单为准。
 
+macOS 内测打包时，若应用组件或 DMG 签名明确返回缺少时间戳，打包机在 3、12、30、60 秒后用原参数重试。签名校验不会重试。重试耗尽、其他签名错误或公证失败均停止该次打包。
+
 ## 校验和分发
 
 在同一分支手动运行 `upload-qingclaw-artifacts.yml`，设置 `quality=stable`、`channel=develop`、`version`、`dsh_sha`、Mac 的 `run_id` 和 Windows 的 `windows_run_id`。保留默认 `publish=false` 只检查两个任务来源、签名步骤状态、两仓提交、制品摘要和上游更新元数据，不连接 OSS。构建之后只允许分发逻辑演进，构建配方需要与两端运行时一致。
 
-获准分发后再手动使用相同参数并显式设置 `publish=true`。工作流先检查桶版本控制、四个生产清单和三个开发版清单。新版本必须严格高于现有版本。已分发的开发版只允许同版本且清单内容完全相同的重试。签名包、两个 Mac 更新 ZIP 和三个 blockmap 共八件，均按正式目录路径保存。相同对象按摘要复用，禁止覆盖不同内容。所有对象经公网 SHA-256 回读后才顺序更新以下三个清单。
+获准分发后再手动使用相同参数并显式设置 `publish=true`。工作流先检查桶版本控制、四个生产清单和三个内测版清单。新版本必须严格高于现有版本。已分发的内测版只允许同版本且清单内容完全相同的重试。签名包、两个 Mac 更新 ZIP 和三个 blockmap 共八件，均按正式目录路径保存。相同对象按摘要复用，禁止覆盖不同内容。所有对象经公网 SHA-256 回读后才顺序更新以下三个清单。
 
 - `qingclaw/stable/desktop/arm64/develop-mac.yml`
 - `qingclaw/stable/desktop/x64/develop-mac.yml`
@@ -42,6 +44,7 @@ Mac 清单引用同目录 ZIP。Windows 清单引用上级目录 EXE 的绝对 H
 node tests/test_qingclaw_preview.mjs
 node tests/test_qingclaw_develop.mjs
 bash tests/test_qingclaw_workflow_contract.sh
+bash tests/test_qingclaw_timestamp.sh
 bash tests/test_qingclaw_windows_feed.sh
 ```
 

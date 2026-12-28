@@ -1,0 +1,22 @@
+#!/bin/bash
+# electron-builder invokes codesign by name for both nested code and the DMG.
+set -eu
+if [[ "${1:-}" != --sign ]]; then
+  exec /usr/bin/codesign "$@"
+fi
+error_file=$(mktemp "${TMPDIR:-/tmp}/qingclaw-sign.XXXXXXXX")
+trap 'rm -f "$error_file"' EXIT
+for delay in 3 12 30 60 0; do
+  if /usr/bin/codesign "$@" 2>"$error_file"; then
+    cat "$error_file" >&2
+    exit 0
+  else
+    result=$?
+  fi
+  if [[ "$result" != 1 || "$delay" == 0 ]] || ! grep -Fq 'A timestamp was expected but was not found.' "$error_file"; then
+    cat "$error_file" >&2
+    exit "$result"
+  fi
+  echo "Apple signing timestamp missing. Retrying in ${delay}s." >&2
+  sleep "$delay"
+done

@@ -268,7 +268,13 @@ jobs:
         working-directory: qingclaw-dsh
         env:
           DSH_PACKAGING_CONFIG_DIR: ${{ runner.temp }}/qingclaw-packaging
-        run: pnpm run "package:desktop:mac:${QINGCLAW_ARCH}" -- --build-version "${QINGCLAW_VERSION}"
+        shell: bash
+        run: |
+          if [[ "$DEVELOP_PREVIEW" == true ]]; then
+            export PATH="${GITHUB_WORKSPACE}/scripts/qingclaw/macos-signing:$PATH"
+            test "$(command -v codesign)" = "${GITHUB_WORKSPACE}/scripts/qingclaw/macos-signing/codesign"
+          fi
+          pnpm run "package:desktop:mac:${QINGCLAW_ARCH}" -- --build-version "${QINGCLAW_VERSION}"
 
       - name: Verify session file locking in the signed Mac update
         shell: bash
