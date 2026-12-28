@@ -40,7 +40,8 @@ export function ossStore(env = process.env, execute = spawnSync, request = fetch
     '--cache-control', cache, ...flags])
   return {
     checkBucket() {
-      const info = JSON.parse(call(['api', 'get-bucket-versioning', '--bucket', bucket, '--output-format', 'json']))
+      // ossutil otherwise appends an elapsed-time line to JSON on stdout.
+    const info = JSON.parse(call(['api', 'get-bucket-versioning', '--bucket', bucket, '--output-format', 'json', '--quiet']))
       // OSS forbid-overwrite requires an unversioned bucket. Never change its policy.
       assert.ok(info && typeof info === 'object' && !Array.isArray(info) &&
         !/enabled|suspended/i.test(JSON.stringify(info)), 'Preview requires an unversioned OSS bucket')

@@ -57,7 +57,10 @@ function fixture() {
   const execute = (bin, args) => {
     assert.equal(bin, 'ossutil')
     const get = key => args[args.indexOf(key) + 1]
-    if (args[1] === 'get-bucket-versioning') return { status: 0, stdout: JSON.stringify(state.policy ?? {}) }
+    if (args[1] === 'get-bucket-versioning') {
+      const elapsed = args.includes('--quiet') ? '' : '\n0.004332(s) elapsed\n'
+      return { status: 0, stdout: JSON.stringify(state.policy ?? {}) + elapsed }
+    }
     if (args[1] === 'get-object') {
       const key = get('--key').slice(root.length)
       return objects.has(key) ? { status: 0, stdout: 'x' } : { status: 1, stderr: state.readError ?? 'NoSuchKey' }
