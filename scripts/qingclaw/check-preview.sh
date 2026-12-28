@@ -8,7 +8,7 @@ set -euo pipefail
    "$DEVELOP_PREVIEW" == true && "$REQUESTED_PUBLISH" == false &&
    "$QINGCLAW_DEPLOYMENT/$QINGCLAW_CHANNEL" == production/stable &&
    "$QINGCLAW_DSH_SHA" =~ ^[0-9a-f]{40}$ &&
-   "$QINGCLAW_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)\.[0-9]{8}\.[1-9][0-9]*$ ]] || {
+   "$QINGCLAW_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ ]] || {
   echo 'Expected a manual, retain-only, production/stable RC preview with the reviewed release commit' >&2
   exit 1
 }
@@ -29,3 +29,9 @@ git fetch --no-tags origin refs/heads/release:refs/remotes/origin/release
     echo 'The selected SHA must match the checkout and the trusted release ref' >&2
     exit 1
   }
+# Keep the release's own RC number. QingClaw may add one positive revision.
+product=$(git show HEAD:apps/desktop/package.json | node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(0, "utf8")).version)')
+[[ "$QINGCLAW_VERSION" == "$product" || "$QINGCLAW_VERSION" == "$product".* ]] || {
+  echo "Preview must use the checked-out product version $product or one revision of it" >&2
+  exit 1
+}

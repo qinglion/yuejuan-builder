@@ -1,14 +1,14 @@
 /** Offline workflow guard and receipt tests. Use an isolated, local-only Git fixture. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { verifyIdentity } from '../scripts/qingclaw/verify-preview-identity.mjs'
 import { branch, checksum, payloads, retain, targets } from '../scripts/qingclaw/retain-preview.mjs'
 
 const dir = await mkdtemp(join(tmpdir(), 'qingclaw-preview-'))
-const version = '0.4.0-rc.1.20261228.3'
+const version = '0.4.0-rc.1'
 const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
 git('init', '-q', '-b', 'release')
 git('remote', 'add', 'origin', dir)
@@ -17,8 +17,14 @@ const commit = message => {
     'commit', '-q', '--allow-empty', '-m', message)
   return git('rev-parse', 'HEAD')
 }
+await mkdir(join(dir, 'apps/desktop'), { recursive: true })
+const manifest = join(dir, 'apps/desktop/package.json')
+await writeFile(manifest, JSON.stringify({ version: '0.3.0-rc.5' }))
+git('add', 'apps/desktop/package.json')
 const previous = commit('previous')
 git('tag', 'dsh-v0.3.0', previous)
+await writeFile(manifest, JSON.stringify({ version }))
+git('add', 'apps/desktop/package.json')
 const client = commit('current')
 git('tag', 'dsh-v0.4.0', client)
 const builder = 'b'.repeat(40)
@@ -37,6 +43,17 @@ try {
     assert.equal(result.status === 0, valid, JSON.stringify(change) + ' ' + result.stderr)
   }
   guard({}, true)
+  for (const suffix of ['.1', '.2', '.10']) {
+    guard({ QINGCLAW_VERSION: version + suffix }, true)
+    assert.ok(payloads(version + suffix, 'mac-arm64')[0].includes(version + suffix))
+  }
+  for (const suffix of ['.0', '.01', '.1.2', '.20261228.3', '-build.1', '+metadata']) {
+    guard({ QINGCLAW_VERSION: version + suffix })
+    assert.throws(() => payloads(version + suffix, 'mac-arm64'))
+  }
+  for (const other of ['0.4.0-rc.2', '0.4.0-rc.2.1', '0.4.1-rc.1', '0.4.0', '0.3.0-rc.5']) {
+    guard({ QINGCLAW_VERSION: other })
+  }
   guard({ QINGCLAW_DSH_REF: 'dsh-v0.4.0' }, true)
   for (const bad of [{ GITHUB_REF: 'refs/heads/main' }, { GITHUB_REPOSITORY: 'other/repo' },
     { REQUESTED_PUBLISH: 'true' }, { DEVELOP_PREVIEW: 'false' }, { GITHUB_EVENT_NAME: 'push' },
@@ -45,7 +62,8 @@ try {
     { QINGCLAW_DSH_SHA: builder }, { QINGCLAW_DSH_SHA: '' }, { QINGCLAW_VERSION: version + '+same' }]) guard(bad)
   git('checkout', '-q', '--detach', previous)
   guard({ QINGCLAW_DSH_SHA: previous })
-  guard({ QINGCLAW_DSH_REF: 'dsh-v0.3.0', QINGCLAW_DSH_SHA: previous }, true)
+  guard({ QINGCLAW_DSH_REF: 'dsh-v0.3.0', QINGCLAW_DSH_SHA: previous })
+  guard({ QINGCLAW_DSH_REF: 'dsh-v0.3.0', QINGCLAW_DSH_SHA: previous, QINGCLAW_VERSION: '0.3.0-rc.5' }, true)
   const outside = commit('not on release')
   git('tag', 'dsh-voutside', outside)
   guard({ QINGCLAW_DSH_REF: 'dsh-voutside', QINGCLAW_DSH_SHA: outside })

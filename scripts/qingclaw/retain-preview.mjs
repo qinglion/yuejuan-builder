@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export const branch = 'ci/qingclaw-develop-1228'
-export const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-rc\.(0|[1-9]\d*)\.(\d{8})\.([1-9]\d*)$/
+export const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-rc\.(0|[1-9]\d*)(?:\.[1-9]\d*)?$/
 export const targets = ['mac-arm64', 'mac-x64', 'win-x64']
 
 export function payloads(version, target) {

@@ -12,7 +12,7 @@ import { distribute, plan } from '../scripts/qingclaw/distribute-preview.mjs'
 import { origin, root, ossStore } from '../scripts/qingclaw/preview-oss.mjs'
 
 const dir = await mkdtemp(join(tmpdir(), 'develop-local-'))
-const version = '0.4.0-rc.1.20261228.3', client = 'a'.repeat(40), builder = 'b'.repeat(40)
+const version = '0.4.0-rc.1', client = 'a'.repeat(40), builder = 'b'.repeat(40)
 const env = { GITHUB_REF: 'refs/heads/' + branch, GITHUB_REPOSITORY: 'qinglion/yuejuan-builder',
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: builder, GITHUB_RUN_ATTEMPT: '1',
   QINGCLAW_VERSION: version, QINGCLAW_DSH_SHA: client, DEVELOP_PREVIEW: 'true', REQUESTED_PUBLISH: 'false',
@@ -33,6 +33,13 @@ for (const [platform, id] of [['macos', '123'], ['windows', '456']]) {
   api[id + '/jobs?filter=all&per_page=100'] = { jobs, total_count: jobs.length }
 }
 const expected = verifyRuns(env, path => api[path])
+function verifyVersion(candidate) {
+  const fixtures = structuredClone(api)
+  for (const id of ['123', '456']) fixtures[id].display_title = fixtures[id].display_title.replace(version, candidate)
+  return verifyRuns({ ...env, QINGCLAW_VERSION: candidate }, path => fixtures[path])
+}
+for (const suffix of ['.1', '.2']) assert.equal(verifyVersion(version + suffix).version, version + suffix)
+for (const suffix of ['.0', '.01', '.1.2', '.20261228.3']) assert.throws(() => verifyVersion(version + suffix))
 for (const change of [{ QINGCLAW_CHANNEL: 'stable' }, { QINGCLAW_CHANNEL: 'nightly' }, { QINGCLAW_DSH_SHA: builder },
   { GITHUB_REF: 'refs/heads/main' }, { WINDOWS_RUN_ID: '' }]) {
   assert.throws(() => verifyRuns({ ...env, ...change }, path => api[path]))
