@@ -29,13 +29,18 @@ on:
         type: choice
         options:
           - nightly
+          - develop
           - stable
         default: nightly
+      dsh_sha:
+        description: 'Full reviewed beta commit for a develop publication only'
+        required: false
+        type: string
       publish:
         description: 'Upload the retained artifacts to OSS'
         required: true
         type: boolean
-        default: true
+        default: false
 
 run-name: upload-qingclaw-artifacts (${{ inputs.version }}, ${{ inputs.quality }})
 
@@ -44,7 +49,74 @@ permissions:
   contents: read
 
 jobs:
+  develop:
+    if: ${{ inputs.channel == 'develop' || github.ref == 'refs/heads/ci/qingclaw-develop-1228' }}
+    name: Verify or distribute a retained develop preview
+    runs-on: ubuntu-latest
+    concurrency:
+      group: qingclaw-artifact-upload-stable-stable
+      cancel-in-progress: false
+    env:
+      QINGCLAW_VERSION: ${{ inputs.version }}
+      QINGCLAW_DSH_REF: ${{ inputs.dsh_sha }}
+      BUILD_RUN_ID: ${{ inputs.run_id }}
+      WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
+      QINGCLAW_QUALITY: ${{ inputs.quality }}
+      QINGCLAW_CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Require matching signed production-identity preview runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/qingclaw/verify-preview-runs.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-develop-${{ inputs.version }}-mac-arm64
+          path: artifacts/arm64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-develop-${{ inputs.version }}-mac-x64
+          path: artifacts/x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-develop-${{ inputs.version }}-win-x64
+          path: artifacts/win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.windows_run_id }}
+
+      - name: Check receipts and all retained files without publishing
+        run: |
+          bash scripts/qingclaw/verify-retained-updates.sh artifacts
+          node scripts/qingclaw/distribute-preview.mjs --check
+      - name: Prepare existing OSS client
+        if: ${{ inputs.publish }}
+        run: |
+          source ./utils.sh
+          ensure_ossutil
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+      - name: Publish only versioned objects and develop feeds
+        if: ${{ inputs.publish && inputs.channel == 'develop' && github.ref == 'refs/heads/ci/qingclaw-develop-1228' }}
+        env:
+          REQUESTED_PUBLISH: ${{ inputs.publish }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET_NAME: ${{ secrets.OSS_BUCKET_NAME }}
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_REGION: ${{ secrets.OSS_REGION }}
+        run: node scripts/qingclaw/distribute-preview.mjs --publish
+
   upload:
+    if: ${{ inputs.channel != 'develop' && github.ref != 'refs/heads/ci/qingclaw-develop-1228' }}
     name: Upload retained QingClaw artifacts
     runs-on: ubuntu-latest
     concurrency:

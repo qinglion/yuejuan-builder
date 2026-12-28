@@ -1,0 +1,144 @@
+/** Offline rehearsal with synthetic signed-build receipts and a memory-only OSS adapter. */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { branch, payloads, retain, targets } from '../scripts/qingclaw/retain-preview.mjs'
+import { verifyRuns } from '../scripts/qingclaw/verify-preview-runs.mjs'
+import { distribute, plan } from '../scripts/qingclaw/distribute-preview.mjs'
+import { origin, root, ossStore } from '../scripts/qingclaw/preview-oss.mjs'
+
+const dir = await mkdtemp(join(tmpdir(), 'develop-local-'))
+const version = '0.4.0-rc.1.20261228.3', client = 'a'.repeat(40), builder = 'b'.repeat(40)
+const env = { GITHUB_REF: 'refs/heads/' + branch, GITHUB_REPOSITORY: 'qinglion/yuejuan-builder',
+  GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: builder, GITHUB_RUN_ATTEMPT: '1',
+  QINGCLAW_VERSION: version, QINGCLAW_DSH_REF: client, DEVELOP_PREVIEW: 'true', REQUESTED_PUBLISH: 'false',
+  QINGCLAW_DEPLOYMENT: 'production', QINGCLAW_CHANNEL: 'develop', QINGCLAW_QUALITY: 'stable',
+  BUILD_RUN_ID: '123', WINDOWS_RUN_ID: '456' }
+const api = {}
+for (const [platform, id] of [['macos', '123'], ['windows', '456']]) {
+  const path = `.github/workflows/build-qingclaw-${platform}.yml`
+  const names = JSON.parse(execFileSync('ruby', ['-ryaml', '-rjson', '-e',
+    'puts JSON.generate(YAML.load_file(ARGV[0])["jobs"]["package"]["steps"].map { |step| step["name"] }.compact)', path]))
+  api[id] = { id, head_repository: { full_name: env.GITHUB_REPOSITORY }, head_branch: branch, event: 'workflow_dispatch',
+    conclusion: 'success', path, display_title: `qingclaw-${platform} (${version}, production, stable) [develop ${client}]`,
+    head_sha: builder, run_attempt: 1 }
+  const jobs = (id === '123' ? ['Package mac-arm64', 'Package mac-x64'] : ['Package Windows x64'])
+    .map(name => ({ name, conclusion: 'success',
+      steps: names.map(name => ({ name, conclusion: name.endsWith('to OSS') ? 'skipped' : 'success' })) }))
+  api[id + '/attempts/1/jobs?per_page=100'] = { jobs }
+}
+const expected = verifyRuns(env, path => api[path])
+for (const change of [{ QINGCLAW_CHANNEL: 'stable' }, { QINGCLAW_CHANNEL: 'nightly' }, { QINGCLAW_DSH_REF: builder },
+  { GITHUB_REF: 'refs/heads/main' }, { WINDOWS_RUN_ID: '' }]) {
+  assert.throws(() => verifyRuns({ ...env, ...change }, path => api[path]))
+}
+for (const change of [{ head_sha: client }, { head_branch: 'main' }, { conclusion: 'failure' }, { path: 'other' }]) {
+  assert.throws(() => verifyRuns(env, path => path === '456' ? { ...api[path], ...change } : api[path]))
+}
+for (const step of ['Sign Windows assembled files', 'Package, sign, and notarize', 'Upload signed package to OSS']) {
+  const altered = structuredClone(api)
+  for (const v of Object.values(altered)) for (const job of v.jobs ?? []) {
+    const s = job.steps.find(item => item.name === step)
+    if (s) s.conclusion = step.startsWith('Upload') ? 'success' : 'skipped'
+  }
+  assert.throws(() => verifyRuns(env, path => altered[path]))
+}
+
+const stable = ['arm64/stable-mac.yml', 'x64/stable-mac.yml', 'win-x64/stable.yml', 'win-x64/nightly.yml']
+const feeds = ['arm64/develop-mac.yml', 'x64/develop-mac.yml', 'win-x64/develop.yml']
+function fixture() {
+  const objects = new Map(stable.map(key => [key, 'version: 0.3.0-rc.5-build.1\n']))
+  const writes = []
+  const state = { objects, writes }
+  const execute = (bin, args) => {
+    assert.equal(bin, 'ossutil')
+    const get = key => args[args.indexOf(key) + 1]
+    if (args[1] === 'get-bucket-versioning') return { status: 0, stdout: JSON.stringify(state.policy ?? {}) }
+    if (args[1] === 'get-object') {
+      const key = get('--key').slice(root.length)
+      return objects.has(key) ? { status: 0, stdout: 'x' } : { status: 1, stderr: state.readError ?? 'NoSuchKey' }
+    }
+    if (args[0] === 'cp') {
+      const key = args[1].slice(('oss://fake/' + root).length)
+      if (!objects.has(key)) return { status: 1, stderr: state.readError ?? 'NoSuchKey' }
+      writeFileSync(args[2], objects.get(key))
+      return { status: 0, stdout: '' }
+    }
+    assert.equal(args[1], 'put-object')
+    const key = get('--key').slice(root.length)
+    assert.ok(!stable.includes(key))
+    const data = get('--body')
+    if (state.failAt === writes.length + 1) return { status: 1 }
+    if (key.endsWith('.yml')) assert.ok(feeds.includes(key))
+    else {
+      assert.equal(get('--forbid-overwrite'), 'true')
+      assert.equal(objects.has(key), false)
+    }
+    writes.push(key)
+    objects.set(key, key.endsWith('.yml') ? data : readFileSync(data.slice(7)))
+    return { status: 0, stdout: '' }
+  }
+  const get = url => {
+    assert.ok(url.startsWith(origin))
+    const key = url.slice(origin.length)
+    return new Response(key === state.corrupt ? 'corrupt' : objects.get(key), { headers: { 'cache-control': 'no-store' } })
+  }
+  state.store = ossStore({ OSS_BUCKET_NAME: 'fake', OSS_ENDPOINT: 'fake.invalid', OSS_ACCESS_KEY_ID: 'fake', OSS_ACCESS_KEY_SECRET: 'fake' }, execute, get)
+  return state
+}
+
+try {
+  for (const target of targets) {
+    const win = target === 'win-x64', source = join(dir, 'source-' + target)
+    const folder = join(dir, target.replace(/^mac-/, ''))
+    await mkdir(source)
+    const names = payloads(version, target)
+    const file = names[0]
+    const digest = createHash('sha512').update(file).digest('base64')
+    for (const name of names) await writeFile(join(source, name), name.endsWith('.yml')
+      ? `version: ${version}\nfiles:\n  - url: ${file}\n    sha512: ${digest}\n    size: ${file.length}\npath: ${file}\nsha512: ${digest}\n` : name)
+    await retain({ ...env, QINGCLAW_CHANNEL: 'stable', PREVIEW_DIRECTORY: source, PREVIEW_TARGET: target,
+      GITHUB_RUN_ID: win ? '456' : '123' }, client, builder, folder)
+  }
+  execFileSync('bash', ['scripts/qingclaw/verify-retained-updates.sh', dir], { env: { ...process.env, QINGCLAW_VERSION: version } })
+  const candidate = await plan(dir, expected)
+  await assert.rejects(plan(dir, { ...expected, builder: client }))
+  const fixture1 = fixture()
+  fixture1.failAt = 8
+  await assert.rejects(distribute(candidate, fixture1.store), /OSS put-object failed/)
+  assert.equal(fixture1.writes.length, 7)
+  assert.ok(fixture1.writes.every(key => !key.endsWith('.yml')))
+  fixture1.failAt = 10
+  await assert.rejects(distribute(candidate, fixture1.store), /OSS put-object failed/)
+  fixture1.failAt = null
+  await distribute(candidate, fixture1.store)
+  await distribute(candidate, fixture1.store)
+  assert.deepEqual(fixture1.writes.slice(8), feeds)
+  assert.equal(fixture1.writes.length, 11)
+  assert.ok(fixture1.objects.get(feeds[2]).includes(origin + 'qingclaw-' + version + '-windows-x64.exe'))
+  assert.ok(fixture1.objects.get(feeds[0]).includes('path: qingclaw-' + version + '-mac-arm64.zip'))
+  for (const prepare of [
+    f => f.objects.set(stable[0], 'version: ' + version), f => f.objects.set(feeds[0], 'version: 0.4.0'),
+    f => f.objects.set(feeds[0], 'version: ' + version), f => f.objects.delete(stable[2]),
+    f => { f.policy = { Status: 'Enabled' } }, f => { f.readError = 'AccessDenied' },
+    f => f.objects.set(candidate.files.at(-1).key, 'wrong bytes'),
+  ]) {
+    const f = fixture()
+    prepare(f)
+    await assert.rejects(distribute(candidate, f.store))
+    assert.equal(f.writes.length, 0)
+  }
+  const stale = fixture()
+  stale.corrupt = candidate.files.at(-1).key
+  await assert.rejects(distribute(candidate, stale.store))
+  assert.equal(stale.writes.length, 8)
+  await writeFile(candidate.files.at(-1).file, 'modified')
+  await assert.rejects(plan(dir, expected))
+  console.log('Offline develop rehearsal passed: two signed workflow fixtures, eight objects, three feeds, retry and refusal paths')
+} finally {
+  await rm(dir, { recursive: true, force: true })
+}

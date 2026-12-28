@@ -183,3 +183,27 @@ if ! grep -Fq '0xFF48707A' "${installer_patch}"; then
   echo 'the installer theme patch must carry the QingClaw palette' >&2
   exit 1
 fi
+
+ruby -ryaml - "$workflow" "$windows_workflow" .github/workflows/upload-qingclaw-artifacts.yml <<'RUBY'
+ARGV.each do |path|
+  config = YAML.load_file(path)
+  inputs = (config['on'] || config.fetch(true)).fetch('workflow_dispatch').fetch('inputs')
+  abort "#{path}: explicit publication required" unless inputs.fetch('publish').fetch('default') == false
+  jobs = config.fetch('jobs')
+  if jobs.key?('package')
+    abort path unless inputs.fetch('develop_preview').fetch('default') == false
+    steps = jobs.fetch('package').fetch('steps')
+    capture = steps.find { |s| s['name'] == 'Retain verified preview' }
+    abort path unless capture && capture['if'] == '${{ inputs.develop_preview }}' &&
+      !capture['continue-on-error'] && capture['with']['if-no-files-found'] == 'error' &&
+      capture['with']['name'].start_with?('qingclaw-develop-')
+  else
+    abort path unless inputs.fetch('channel').fetch('options').include?('develop')
+    abort path unless jobs.fetch('upload')['if'] == "${{ inputs.channel != 'develop' && github.ref != 'refs/heads/ci/qingclaw-develop-1228' }}"
+    steps = jobs.fetch('develop').fetch('steps')
+    writes = steps.select { |s| s['env']&.key?('OSS_ACCESS_KEY_ID') || s['run'].to_s.include?('--publish') }
+    abort path unless writes.size == 1 && writes[0]['if'] == "${{ inputs.publish && inputs.channel == 'develop' && github.ref == 'refs/heads/ci/qingclaw-develop-1228' }}"
+    abort path unless steps.count { |s| s['uses'] == 'actions/download-artifact@v4' } == 3
+  end
+end
+RUBY

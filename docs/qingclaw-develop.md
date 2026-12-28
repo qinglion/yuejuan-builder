@@ -1,0 +1,47 @@
+# 青狮龙虾桌面开发版
+
+在打包机 `ci/qingclaw-develop-1228` 分支复用已登记的三个手动工作流。分支只能构建试用制品和更新开发版清单。两个平台都用正式应用身份、服务地址和默认 stable 更新源。原有正式发布分支和签名流程保持独立。
+
+## 构建和保留
+
+先核对客户端已审核提交是远端 beta 当前头。分别在 `build-qingclaw-macos.yml` 和 `build-qingclaw-windows.yml` 选择同一个打包机提交、同一个客户端提交和完全相同的版本。
+
+| 输入 | 值 |
+|---|---|
+| develop_preview | true |
+| publish | false |
+| deployment / channel | production / stable |
+| dsh_ref | 已审核的 beta HEAD 小写 40 位 SHA |
+| version | 产品 RC 版本加日期和序号，如 `0.4.0-rc.1.20261228.3` |
+| test_release_id | 留空 |
+
+两次运行须成功。保留三组 `qingclaw-develop-<version>-<target>` 制品，每组有原始安装包、更新文件和 `receipt.json`，有效期 14 天。重跑 Mac 时需重跑全部任务，使两个架构属于同一次尝试。GitHub 构建工作流展示的提交号属于打包机，客户端提交号以留存清单为准。
+
+## 校验和分发
+
+在同一分支手动运行 `upload-qingclaw-artifacts.yml`，设置 `quality=stable`、`channel=develop`、`version`、`dsh_sha`、Mac 的 `run_id` 和 Windows 的 `windows_run_id`。保留默认 `publish=false` 只检查两个任务来源、签名步骤状态、两仓提交、制品摘要和上游更新元数据，不连接 OSS。构建之后只允许分发逻辑演进，构建配方需要与两端运行时一致。
+
+获准分发后再手动使用相同参数并显式设置 `publish=true`。工作流先检查桶版本控制、四个生产清单和三个开发版清单。新版本必须严格高于现有版本。已分发的开发版只允许同版本且清单内容完全相同的重试。签名包、两个 Mac 更新 ZIP 和三个 blockmap 共八件，均按正式目录路径保存。相同对象按摘要复用，禁止覆盖不同内容。所有对象经公网 SHA-256 回读后才顺序更新以下三个清单。
+
+- `qingclaw/stable/desktop/arm64/develop-mac.yml`
+- `qingclaw/stable/desktop/x64/develop-mac.yml`
+- `qingclaw/stable/desktop/win-x64/develop.yml`
+
+Mac 清单引用同目录 ZIP。Windows 清单引用上级目录 EXE 的绝对 HTTPS 地址。三份清单分别写入，失败可能已有部分更新。保留原始两次构建，用同一参数重试。暂停其他会写相同版本或推进正式渠道的任务。不要删除已发布对象或降级清单。
+
+沿用当前 OSS 客户端和发布身份，需能[读取桶版本控制](https://www.alibabacloud.com/help/en/oss/developer-reference/get-bucket-versioning)、[读取对象](https://www.alibabacloud.com/help/en/oss/developer-reference/get-object)并[上传公开对象及设置禁止覆盖](https://www.alibabacloud.com/help/en/oss/developer-reference/put-object)。仅支持未启用版本控制的桶。检查失败时停止，不变更权限、桶策略或版本控制。现有下载目录公开可读，三人资格由客户端和官网控制。拥有直链的人仍能下载，不能把它当作私有文件渠道。
+
+## 正式晋级需另行审批
+
+本工作流没有转正操作。正式发布前先按原发布规则核实同一客户端提交已进入 release，复核打包机配方、原签名验收和八件制品的摘要以及版本顺序。没有满足正式发布要求时停止，不把试用运行当作 main 的正式发布运行。若另行批准清单晋级，留存旧清单后，将两个架构的 `develop-mac.yml` 分别复制为同目录 `stable-mac.yml`，将 `win-x64/develop.yml` 复制为同目录的 `stable.yml` 和兼容旧客户端的 `nightly.yml`。保持不可缓存，并逐份回读。四个对象不能整体原子切换，恢复旧清单不能自动降级已升级的客户端。
+
+## 离线验证
+
+```bash
+node tests/test_qingclaw_preview.mjs
+node tests/test_qingclaw_develop.mjs
+bash tests/test_qingclaw_workflow_contract.sh
+bash tests/test_qingclaw_windows_feed.sh
+```
+
+演练使用模拟的运行记录、文本制品和存储，不检查真实签名、账号名单、OSS 权限或公网缓存。
