@@ -1,0 +1,48 @@
+name: RC12 installed upgrade windows
+on:
+  push:
+    branches: [verify/rc12-installs-1229]
+    paths:
+      - .github/workflows/rc12-windows-install.yml
+      - qa/rc12/verify.ps1
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    if: github.repository == 'qinglion/yuejuan-builder' && github.ref == 'refs/heads/verify/rc12-installs-1229'
+    timeout-minutes: 30
+    runs-on: windows-2022
+    env:
+      QC_ATTEMPT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Get archived 0.3.0-rc.5
+        uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-windows-0.3.0-rc.5
+          run-id: 51370176891
+          path: old
+          github-token: ${{ github.token }}
+      - name: Get candidate from pinned build
+        uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-develop-0.4.0-rc.1.2-win-x64
+          run-id: 52532988651
+          path: candidate
+          github-token: ${{ github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Install legacy and candidate NSIS packages with a standard user
+        shell: pwsh
+        run: pwsh -NoLogo -NoProfile -NonInteractive -File ./qa/rc12/verify.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-win-x64-${{ github.run_attempt }}
+          path: evidence/result.json
+          retention-days: 7
+          if-no-files-found: warn
