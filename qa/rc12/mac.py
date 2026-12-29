@@ -1,0 +1,136 @@
+"""Install two signed update ZIPs in a disposable macOS user's Applications directory."""
+import hashlib, json, os, platform, plistlib, subprocess as sp, sys, time
+from pathlib import Path
+
+def sha(path, method='sha256'):
+    h=hashlib.new(method)
+    with path.open('rb') as f:
+        for chunk in iter(lambda:f.read(1024**2),b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+def check(test, why):
+    if not test: raise RuntimeError(why)
+    print('OK',why,flush=True)
+
+check(os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('RUNNER_ENVIRONMENT')=='github-hosted'
+      and os.getenv('GITHUB_REPOSITORY')=='qinglion/yuejuan-builder' and sys.platform=='darwin',
+      'disposable GitHub macOS runner')
+arch=sys.argv[1]
+check(arch in ('arm64','x64') and platform.machine()=={'arm64':'arm64','x64':'x86_64'}[arch],'native arch '+arch)
+old='0.3.0-rc.5'
+new='0.4.0-rc.1.2'
+evidence=Path('evidence')
+evidence.mkdir()
+report={'arch':arch,'tests':[]}
+def save(**details):
+    report.update(details)
+    (evidence/'result.json').write_text(json.dumps(report,indent=2))
+def package(base,version):
+    return Path(base)/('qingclaw-'+version+'-mac-'+arch+'.zip')
+first=package('old',old)
+last=package('candidate',new)
+import base64
+expected={'arm64':'Ec+IUZO2EBAFZF2/CWtcXg3sgv1d5xWerjWiBp4JGqKDqddL5yez1ZLaitZSbDvIJmcZgSSZK4krIsygT1Sshg==',
+          'x64':'SBbwFBsa9VEaRs3sUHx9H8EHYn5nqIVbOUPkyKkxDtIKx9eOOnUJ31XgIa60rCwfYmxzS1AMxoPPsRo5jsKSPA=='}
+check(sha(first,'sha512')==base64.b64decode(expected[arch]).hex(),'installed baseline matches public feed')
+receipt=json.loads(Path('candidate/receipt.json').read_text())
+for k,v in dict(version=new,target='mac-'+arch,run='52532980570',attempt=os.environ['QC_ATTEMPT'],
+                client='f756882d3ece137dc7d02e0703b5eed0cac8634f',
+                builder='2647bc89ae48fac1d26f3ed5b78c8d1e0fbbe1b2').items():
+    check(receipt[k]==v,'receipt '+k+' '+v)
+check(sha(last)==receipt['files'][last.name],'candidate digest')
+app=Path.home()/'Applications/青狮龙虾.app'
+data=Path.home()/'Library/Application Support/QingClaw'
+profile=data/'dsh-home'
+storage=profile/'storages'
+temp=Path(os.environ['RUNNER_TEMP'])/'mac-smoke'
+temp.mkdir()
+app.parent.mkdir(exist_ok=True)
+check(not app.exists() and not data.exists(),'clean account')
+seed=temp/'test-projects'
+for p in ['草拟-副本','案件📁','案卷 A','未加入的项目']:
+    (seed/p).mkdir(parents=True)
+marker=seed/'案卷 A'/'笔记.txt'
+marker.write_text('offline fixture')
+storage.mkdir(parents=True)
+units=['workspace','schedule']
+for name in units:
+    f=name+'.json'
+    (storage/f).write_text((Path('qa/rc12/fixtures')/f).read_text().replace('@@ROOT@@',str(seed)))
+def snapshots():
+    return {n:(storage/(n+'.json')).read_bytes() for n in units}
+def inspect():
+    state={k:json.loads(b) for k,b in snapshots().items()}
+    workspace=state['workspace']
+    tasks=state['schedule']['tables']['tasks']
+    rows=workspace['tables']['workspaces']
+    check(all(k in rows and set(v['sessionIds'])==set(rows[k]['sessionIds']) for k,v in original['workspace']['tables']['workspaces'].items()),'3 workspaces and 9 session links')
+    for key in ('pinnedSessionIds','archivedSessionIds'):
+        check(workspace['global'][key]==original['workspace']['global'][key],key)
+    check(all(k in tasks and tasks[k]['status']==v['status'] and tasks[k]['record']['title']==v['record']['title'] for k,v in original['schedule']['tables']['tasks'].items()),'4 scheduled tasks with statuses')
+    check(marker.read_text()=='offline fixture','file preserved')
+    versions={k:v['unit']['version'] for k,v in state.items()}
+    print('Storage versions',versions,flush=True)
+    return versions
+original={k:json.loads(b) for k,b in snapshots().items()}
+def install(archive,version):
+    dest=temp/version
+    dest.mkdir()
+    sp.run(['ditto','-x','-k',archive,dest],check=True)
+    src=dest/app.name
+    sp.run(['codesign','--verify','--deep','--strict',src],check=True)
+    plist=plistlib.loads((src/'Contents/Info.plist').read_bytes())
+    check(plist['CFBundleIdentifier']=='com.qinglion.qingclaw' and plist['CFBundleShortVersionString']==version,
+          'signed bundle '+version)
+    if app.exists(): app.rename(temp/'previous.app')
+    src.rename(app)
+    return app/'Contents/MacOS'/plist['CFBundleExecutable']
+def exercise(exe,phase):
+    print('Launching',phase,flush=True)
+    env={k:os.environ[k] for k in ('HOME','USER','TMPDIR','LOGNAME','LANG','PATH','SHELL') if k in os.environ}
+    journal=temp/(phase+'-journals')
+    env['DSH_DESKTOP_UPDATE_JOURNAL_DIR']=str(journal)
+    with (temp/(phase+'.log')).open('wb') as logfile:
+        proc=sp.Popen([exe],cwd=temp,env=env,stdout=logfile,stderr=sp.STDOUT)
+        try:
+            deadline=time.monotonic()+95
+            window=None
+            ready=False
+            while time.monotonic()<deadline and proc.poll() is None:
+                time.sleep(2)
+                visible=sp.run(['./check-window',str(proc.pid)],capture_output=True,text=True,timeout=8)
+                entries=[json.loads(line) for path in journal.glob('*.jsonl') for line in path.read_bytes().splitlines() if line.endswith(b'}')]
+                ready=any(e.get('pid')==proc.pid and e['version']==(old if phase=='old' else new) and e['event']=='workspace-ready' for e in entries)
+                if any(e['event']=='workspace-failed' for e in entries):
+                    break
+                if ready and visible.returncode==0:
+                    window=visible.stdout.strip()
+                    break
+            time.sleep(8)
+            check(proc.poll() is None,'process still running '+phase)
+            report['tests'].append({'phase':phase,'window':window,'ready':ready,'storage':inspect()})
+            save()
+            check(ready,'workspace ready '+phase)
+            check(window and sp.run(['./check-window',str(proc.pid)]).returncode==0,'visible native window '+phase)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=30)
+            time.sleep(3)
+exe=install(first,old)
+exercise(exe,'old')
+baseline=snapshots()
+check(all(v==2 for v in inspect().values()),'legacy input')
+exe=install(last,new)
+exercise(exe,'upgrade')
+for key,data in baseline.items():
+    filename=key+'-'+hashlib.sha256(data).hexdigest()+'.json'
+    copy=profile/'pre-v3-backups'/filename
+    check(copy.read_bytes()==data and (copy.stat().st_mode&0o777)==0o600,'verified backup '+key)
+save(backups=True)
+exercise(exe,'restart')
+for key,data in baseline.items():
+    copy=profile/'pre-v3-backups'/(key+'-'+hashlib.sha256(data).hexdigest()+'.json')
+    check(copy.read_bytes()==data,'backup after relaunch '+key)
+save(passed=True)

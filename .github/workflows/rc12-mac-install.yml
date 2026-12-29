@@ -1,0 +1,53 @@
+name: RC12 installed upgrade mac
+on:
+  push:
+    branches: [verify/rc12-installs-1229]
+    paths:
+      - .github/workflows/rc12-mac-install.yml
+      - qa/rc12/mac.py
+      - qa/rc12/check-window.swift
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    if: github.repository == 'qinglion/yuejuan-builder' && github.ref == 'refs/heads/verify/rc12-installs-1229'
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, image: macos-26, attempt: '1' }
+          - { arch: x64, image: macos-26-intel, attempt: '1' }
+    runs-on: ${{ matrix.image }}
+    env:
+      QC_ATTEMPT: ${{ matrix.attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Get archived 0.3.0-rc.5
+        uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-build-0.3.0-rc.5-mac-${{ matrix.arch }}
+          run-id: 51370167984
+          path: old
+          github-token: ${{ github.token }}
+      - name: Get candidate from pinned build
+        uses: actions/download-artifact@v4
+        with:
+          name: qingclaw-develop-0.4.0-rc.1.2-mac-${{ matrix.arch }}
+          run-id: 52532980570
+          path: candidate
+          github-token: ${{ github.token }}
+      - name: Compare old installation, upgrade and restart
+        run: |
+          swiftc qa/rc12/check-window.swift -o check-window
+          python3 -B qa/rc12/mac.py "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-mac-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: evidence/result.json
+          retention-days: 7
+          if-no-files-found: warn
