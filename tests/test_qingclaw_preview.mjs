@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { verifyIdentity } from '../scripts/qingclaw/verify-preview-identity.mjs'
+import { verifyIdentity, verifyPackagedIdentity } from '../scripts/qingclaw/verify-preview-identity.mjs'
 import { branch, checksum, payloads, retain, targets } from '../scripts/qingclaw/retain-preview.mjs'
 
 const dir = await mkdtemp(join(tmpdir(), 'qingclaw-preview-'))
@@ -72,10 +72,45 @@ try {
     qingclawDesktopDeployment: 'production', qingclawPlatformOrigin: 'https://qingclaw.com',
     qingclawInferenceOrigin: 'https://api.qingclaw.com',
   }
+  // The upstream runtime remains at rc.1 while every desktop consumer uses rc.1.2.
+  const revision = version + '.2'
+  const packaged = { ...identity, version: revision }
+  const main = join('lib', 'main.js')
+  const modules = join('dsh', 'node_modules')
+  const settings = join(modules, '@deepseek-ai', 'dsh-client-ui-settings-general', 'lib', 'client.js')
+  const account = join(modules, '@deepseek-ai', 'dsh-client-ui-settings-account', 'lib', 'client.js')
+  const feedback = join(modules, '@qinglion', 'dsh-client-ui-qingclaw-feedback', 'lib', 'index.js')
+  const runtime = join('dsh', 'package.json')
+  const release = join('dsh', 'desktop-runtime.json')
+  const files = {
+    'package.json': packaged, [runtime]: { version }, [release]: { release: { version } },
+    [main]: 'function desktopClientVersion() { return "' + revision + '"; }',
+    [settings]: 'const version=`' + revision + '`;const state=snapshot.state;const canUnlock=true;',
+    [account]: 'accountClientMetadata(locale,`' + revision + '`);const contact={version:"' + revision + '",width:window.screen.width}',
+    [feedback]: 'const info={version: version.safeParse("' + revision + '").data}',
+  }
   for (const directory of ['arm64', 'x64', 'win-x64']) {
     const feed = { channel: 'stable', provider: 'generic',
       url: 'https://d.qinglion.com/qingclaw/stable/desktop/' + directory + '/' }
     verifyIdentity(identity, feed, version, directory)
+    const verify = (overrides = {}) => {
+      const fixture = { ...files, ...overrides }
+      const archive = {
+        readJson: path => fixture[path],
+        readFile: path => Buffer.from(fixture[path]),
+      }
+      return verifyPackagedIdentity(archive, feed, revision, directory, version)
+    }
+    assert.equal(await verify(), packaged)
+    await assert.rejects(verify({ 'package.json': identity }), /version/)
+    await assert.rejects(verify({ [runtime]: { version: revision } }), /DSH package/)
+    await assert.rejects(verify({ [release]: { release: { version: revision } } }), /DSH release/)
+    for (const [path, reason] of [[main, /desktop account/], [settings, /settings/], [account, /profile/], [feedback, /feedback/]]) {
+      await assert.rejects(verify({ [path]: files[path].replace(revision, version) }), reason)
+    }
+    await assert.rejects(verify({ [account]: files[account].replace('"' + revision + '"', '"' + version + '"') }), /contact form/)
+    await assert.rejects(verify({ [main]: files[main].repeat(2) }), /desktop account/)
+    await assert.rejects(verify({ [settings]: 'const other="' + revision + '"' }), /settings/)
     for (const field of Object.keys(identity)) {
       assert.throws(() => verifyIdentity({ ...identity, [field]: 'test' }, feed, version, directory))
     }

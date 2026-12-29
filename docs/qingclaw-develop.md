@@ -22,6 +22,8 @@
 
 macOS 内测打包时，若应用组件或 DMG 签名明确返回缺少时间戳，打包机在 3、12、30、60 秒后用原参数重试。签名校验不会重试。重试耗尽、其他签名错误或公证失败均停止该次打包。
 
+留存前会直接读取签名 Mac 更新 ZIP 和 Windows 安装包中的 `app.asar`。桌面 `package.json`、主进程账号信息、设置版本行、账号资料、联系表单和反馈诊断均应使用完整构建版本，例如 `0.4.0-rc.1.2`。内置 DSH 的 `dsh/package.json` 和 `dsh/desktop-runtime.json` 则应保留源码中 CLI 的上游版本，例如 `0.4.0-rc.1`。任一值不符、找不到对应代码或存在多个匹配时停止留存。上游改动编译输出后，需核对实际消费位置并同步更新检查和测试。
+
 ## 校验和分发
 
 在同一分支手动运行 `upload-qingclaw-artifacts.yml`，设置 `quality=stable`、`channel=develop`、`version`、`dsh_sha`、Mac 的 `run_id` 和 Windows 的 `windows_run_id`。保留默认 `publish=false` 只检查两个任务来源、签名步骤状态、两仓提交、制品摘要和上游更新元数据，不连接 OSS。构建之后只允许分发逻辑演进，构建配方需要与两端运行时一致。
