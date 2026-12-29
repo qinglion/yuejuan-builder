@@ -1,0 +1,58 @@
+{
+  "unit": {
+    "name": "workspace",
+    "version": 2
+  },
+  "global": {
+    "initialized": true,
+    "workspaceIds": [
+      "59ec5c63-8ac9-4023-936c-36a20ded8575",
+      "dd75c939-bc58-4010-a37a-cf16e76a9cb4",
+      "e9d2ef13-739c-4558-9ef4-10b8c7ac8668"
+    ],
+    "archivedSessionIds": [
+      "sess-1-2"
+    ],
+    "pinnedSessionIds": [
+      "sess-2-2",
+      "sess-0-0"
+    ]
+  },
+  "tables": {
+    "workspaces": {
+      "59ec5c63-8ac9-4023-936c-36a20ded8575": {
+        "path": "@@ROOT@@/草拟-副本",
+        "title": "草拟-副本",
+        "sessionIds": [
+          "sess-2-2",
+          "sess-2-1",
+          "sess-2-0"
+        ],
+        "createdAt": "1970-01-01T00:00:00.302Z",
+        "updatedAt": "1970-01-01T00:00:00.302Z"
+      },
+      "dd75c939-bc58-4010-a37a-cf16e76a9cb4": {
+        "path": "@@ROOT@@/案件📁",
+        "title": "案件📁",
+        "sessionIds": [
+          "sess-1-2",
+          "sess-1-1",
+          "sess-1-0"
+        ],
+        "createdAt": "1970-01-01T00:00:00.202Z",
+        "updatedAt": "1970-01-01T00:00:00.202Z"
+      },
+      "e9d2ef13-739c-4558-9ef4-10b8c7ac8668": {
+        "path": "@@ROOT@@/案卷 A",
+        "title": "案卷 A",
+        "sessionIds": [
+          "sess-0-2",
+          "sess-0-1",
+          "sess-0-0"
+        ],
+        "createdAt": "1970-01-01T00:00:00.102Z",
+        "updatedAt": "1970-01-01T00:00:00.102Z"
+      }
+    }
+  }
+}

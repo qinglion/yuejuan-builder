@@ -1,0 +1,107 @@
+{
+  "unit": {
+    "name": "schedule",
+    "version": 2
+  },
+  "global": null,
+  "tables": {
+    "tasks": {
+      "task-0": {
+        "record": {
+          "id": "task-0",
+          "kind": "rrule",
+          "title": "自动化 0",
+          "prompt": "synthetic 0",
+          "rrule": "DTSTART:20990917T090000Z\nRRULE:FREQ=DAILY",
+          "scheduledAt": "2099-09-17T09:00:00.000Z"
+        },
+        "status": "active",
+        "target": {
+          "kind": "new_once",
+          "create": {
+            "cwd": "@@ROOT@@/案卷 A",
+            "agentPreset": "local-a"
+          },
+          "sessionId": "session-schedule-600153c1dc756d80f14729c67d3c13afe4ad2959ef68b255a547d384f92e787f"
+        },
+        "involvedSessionIds": [
+          "session-schedule-600153c1dc756d80f14729c67d3c13afe4ad2959ef68b255a547d384f92e787f"
+        ],
+        "deliveryHistory": {
+          "records": [],
+          "earlierRecordsUnavailable": true,
+          "earlierRecordsPruned": false
+        }
+      },
+      "task-1": {
+        "record": {
+          "id": "task-1",
+          "kind": "rrule",
+          "title": "自动化 1",
+          "prompt": "synthetic 1",
+          "rrule": "DTSTART:20990917T090000Z\nRRULE:FREQ=DAILY",
+          "scheduledAt": "2099-09-17T09:00:00.000Z"
+        },
+        "status": "active",
+        "target": {
+          "kind": "new",
+          "create": {
+            "cwd": "@@ROOT@@/草拟-副本"
+          }
+        },
+        "involvedSessionIds": [],
+        "deliveryHistory": {
+          "records": [],
+          "earlierRecordsUnavailable": true,
+          "earlierRecordsPruned": false
+        }
+      },
+      "task-2": {
+        "record": {
+          "id": "task-2",
+          "kind": "rrule",
+          "title": "自动化 2",
+          "prompt": "synthetic 2",
+          "rrule": "DTSTART:20990917T090000Z\nRRULE:FREQ=DAILY",
+          "scheduledAt": "2099-09-17T09:00:00.000Z"
+        },
+        "status": "paused",
+        "target": {
+          "kind": "session",
+          "sessionId": "sess-0-0"
+        },
+        "involvedSessionIds": [
+          "sess-0-0"
+        ],
+        "deliveryHistory": {
+          "records": [],
+          "earlierRecordsUnavailable": true,
+          "earlierRecordsPruned": false
+        }
+      },
+      "task-3": {
+        "record": {
+          "id": "task-3",
+          "kind": "rrule",
+          "title": "自动化 3",
+          "prompt": "synthetic 3",
+          "rrule": "DTSTART:20990917T090000Z\nRRULE:FREQ=DAILY",
+          "scheduledAt": "2099-09-17T09:00:00.000Z"
+        },
+        "status": "active",
+        "target": {
+          "kind": "new",
+          "create": {
+            "cwd": "@@ROOT@@/未加入的项目"
+          }
+        },
+        "involvedSessionIds": [],
+        "deliveryHistory": {
+          "records": [],
+          "earlierRecordsUnavailable": true,
+          "earlierRecordsPruned": false
+        }
+      }
+    }
+  }
+}
