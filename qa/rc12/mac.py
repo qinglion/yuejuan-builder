@@ -59,8 +59,8 @@ def seed_legacy():
     for name in units:
         f=name+'.json'
         (storage/f).write_text((Path('qa/rc12/fixtures')/f).read_text().replace('@@ROOT@@',str(seed)))
-    sp.run([sys.executable,'-IB','qa/rc12/sessions/install.py',seed,profile],check=True)
-    logs=list((profile/'sessions').glob('*/sess-*/session.v4.jsonl'))
+    sp.run([sys.executable,'-IB','qa/rc12/sessions/install.py',seed,profile,'--zstd'],check=True)
+    logs=list((profile/'sessions').glob('*/sess-*/session.v4.jsonl.zstd'))
     check(len(logs)==9,'nine synthetic legacy sessions')
     return {f:f.read_bytes() for f in logs}
 def snapshots():

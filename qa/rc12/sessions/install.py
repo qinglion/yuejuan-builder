@@ -16,7 +16,11 @@ def project_key(cwd):
             out+=ch if re.fullmatch('[A-Za-z0-9._-]',ch) else '~%04X'%unit
             sep=False
     return '--'+(out.lstrip('-') or 'root')[:251]+'--'
-def install(root,home):
+def zstd_frame(raw):
+    """Single-segment Zstandard frame containing one raw block for a small synthetic log."""
+    if not 0<len(raw)<131072:raise ValueError('synthetic frame size')
+    return bytes.fromhex('28b52ffda0')+len(raw).to_bytes(4,'little')+((len(raw)<<3)|1).to_bytes(3,'little')+raw
+def install(root,home,zstd=False):
     if not root.is_absolute() or not home.is_absolute():raise ValueError('Absolute root and isolated DSH home required')
     source=Path(__file__).parent/'templates'
     prepared=[]
@@ -26,18 +30,25 @@ def install(root,home):
             sid=f'sess-{i}-{j}'
             raw=(source/sid/'session.v4.jsonl').read_text(encoding='utf-8')
             if raw.count('@@ROOT@@')!=1:raise ValueError(sid)
-            text=raw.replace('@@ROOT@@',json.dumps(str(root),ensure_ascii=False)[1:-1])
-            rows=[json.loads(line) for line in text.splitlines()]
-            if len(rows)!=4 or sid not in text or str(cwd) not in json.dumps(rows[0],ensure_ascii=False).replace(chr(92)*2,chr(92)):raise ValueError(sid)
-            target=home/'sessions'/project_key(str(cwd))/sid/'session.v4.jsonl'
+            lines=raw.splitlines()
+            header=json.loads(lines[0])
+            if len(lines)!=4 or header['id']!=sid or header['cwd']!='@@ROOT@@/'+name:raise ValueError(sid)
+            header['cwd']=str(cwd)
+            lines[0]=json.dumps(header,ensure_ascii=False,separators=(',',':'))
+            text=chr(10).join(lines)+chr(10)
+            data=text.encode('utf-8')
+            if zstd:
+                header,sep,events=data.partition(bytes([10]))
+                data=zstd_frame(header+sep)+zstd_frame(events)
+            target=home/'sessions'/project_key(str(cwd))/sid/('session.v4.jsonl.zstd' if zstd else 'session.v4.jsonl')
             if target.parent.exists():raise FileExistsError('Refusing to overwrite an existing session: '+sid)
-            prepared.append((cwd,target,text))
-    for cwd,target,text in prepared:
+            prepared.append((cwd,target,data))
+    for cwd,target,data in prepared:
         cwd.mkdir(parents=True,exist_ok=True)
         target.parent.mkdir(parents=True,exist_ok=False)
-        with target.open('x',encoding='utf-8') as f:f.write(text)
+        with target.open('xb') as f:f.write(data)
         target.chmod(0o600)
-    print('Seeded 9 uncompressed v4 synthetic sessions')
+    print('Seeded 9 synthetic v4 sessions', 'zstd' if zstd else 'none')
 if __name__=='__main__':
-    if len(sys.argv)!=3:raise SystemExit('usage: python3 install.py ROOT DSH_HOME')
-    install(Path(sys.argv[1]),Path(sys.argv[2]))
+    if sys.argv[3:] not in ([],['--zstd']) or len(sys.argv)<3:raise SystemExit('usage: python3 install.py ROOT DSH_HOME [--zstd]')
+    install(Path(sys.argv[1]),Path(sys.argv[2]),len(sys.argv)==4)
