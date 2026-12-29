@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, image: macos-26, attempt: '1' }
+          - { arch: arm64, image: macos-15, attempt: '1' }
           - { arch: x64, image: macos-26-intel, attempt: '1' }
     runs-on: ${{ matrix.image }}
     env:
@@ -40,6 +40,9 @@ jobs:
           run-id: 52532980570
           path: candidate
           github-token: ${{ github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
       - name: Compare old installation, upgrade and restart
         run: |
           swiftc qa/rc12/check-window.swift -o check-window

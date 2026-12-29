@@ -72,7 +72,32 @@ def inspect():
     rows=workspace['tables']['workspaces']
     print('Stored rows',len(rows),'session counts',[len(row['sessionIds']) for row in rows.values()],
           'fixture matches',[k in rows for k in original['workspace']['tables']['workspaces']],flush=True)
-    check(all(k in rows and v['sessionIds']==rows[k]['sessionIds'] for k,v in original['workspace']['tables']['workspaces'].items()),'3 workspaces and 9 session links')
+    legacy=original['workspace']['tables']['workspaces']
+    ids={sid for v in legacy.values() for sid in v['sessionIds']}
+    current=[sid for row in rows.values() for sid in row['sessionIds']]
+    check(len(ids)==9 and all(current.count(k)==1 for k in ids),'nine distinct original links, each exactly once')
+    check(all(k in rows and v['sessionIds']==[i for i in rows[k]['sessionIds'] if i in ids]
+              for k,v in legacy.items()),'all original workspaces, associations and relative order')
+    check([k for k in workspace['global']['workspaceIds'] if k in legacy]==original['workspace']['global']['workspaceIds'],'workspace order')
+    extras=[]
+    for sid in current:
+        if sid in ids: continue
+        log=[f for f in (profile/'sessions').glob('*/*/session.v4.jsonl.zstd') if f.parent.name==sid]
+        info={'schedule':sid.startswith('session-schedule-'),'hasLog':bool(log),
+              'reserved':any(t['target'].get('sessionId')==sid for t in tasks.values())}
+        if log:
+            probe='''const b=require("node:fs").readFileSync(process.argv[1]);
+const [h,...events]=require("node:zlib").zstdDecompressSync(b).toString().trim().split(/\\r?\\n/).map(x=>JSON.parse(x))
+console.log(JSON.stringify({seeded:h.isSeeded,types:events.map(x=>x.type),headerKeys:Object.keys(h)}))'''
+            info.update(json.loads(sp.check_output(['node','-e',probe,str(log[0])])))
+        extras.append(info)
+    print('Additional sessions',json.dumps(extras),flush=True)
+    report['tests'][-1].update({'extras':extras,'originalMessages':9})
+    save()
+    check(all(not {'turn/start','user/message','assistant/message'}.intersection(x.get('types',[])) for x in extras),
+          'no extra turns or messages')
+    check(all(t['record']['scheduledAt'].startswith('2099-') for k,t in tasks.items() if k in original['schedule']['tables']['tasks']),
+          'future dates retained')
     for key in ('pinnedSessionIds','archivedSessionIds'):
         check(workspace['global'][key]==original['workspace']['global'][key],key)
     check(all(k in tasks and tasks[k]['status']==v['status'] and tasks[k]['record']['title']==v['record']['title'] for k,v in original['schedule']['tables']['tasks'].items()),'4 scheduled tasks with statuses')
