@@ -53,11 +53,16 @@ for p in ['草拟-副本','案件📁','案卷 A','未加入的项目']:
     (seed/p).mkdir(parents=True)
 marker=seed/'案卷 A'/'笔记.txt'
 marker.write_text('offline fixture')
-storage.mkdir(parents=True)
 units=['workspace','schedule']
-for name in units:
-    f=name+'.json'
-    (storage/f).write_text((Path('qa/rc12/fixtures')/f).read_text().replace('@@ROOT@@',str(seed)))
+def seed_legacy():
+    storage.mkdir(parents=True,exist_ok=True)
+    for name in units:
+        f=name+'.json'
+        (storage/f).write_text((Path('qa/rc12/fixtures')/f).read_text().replace('@@ROOT@@',str(seed)))
+    sp.run([sys.executable,'-IB','qa/rc12/sessions/install.py',seed,profile],check=True)
+    logs=list((profile/'sessions').glob('*/sess-*/session.v4.jsonl'))
+    check(len(logs)==9,'nine synthetic legacy sessions')
+    return {f:f.read_bytes() for f in logs}
 def snapshots():
     return {n:(storage/(n+'.json')).read_bytes() for n in units}
 def inspect():
@@ -65,15 +70,17 @@ def inspect():
     workspace=state['workspace']
     tasks=state['schedule']['tables']['tasks']
     rows=workspace['tables']['workspaces']
-    check(all(k in rows and set(v['sessionIds'])==set(rows[k]['sessionIds']) for k,v in original['workspace']['tables']['workspaces'].items()),'3 workspaces and 9 session links')
+    print('Stored rows',len(rows),'session counts',[len(row['sessionIds']) for row in rows.values()],
+          'fixture matches',[k in rows for k in original['workspace']['tables']['workspaces']],flush=True)
+    check(all(k in rows and v['sessionIds']==rows[k]['sessionIds'] for k,v in original['workspace']['tables']['workspaces'].items()),'3 workspaces and 9 session links')
     for key in ('pinnedSessionIds','archivedSessionIds'):
         check(workspace['global'][key]==original['workspace']['global'][key],key)
     check(all(k in tasks and tasks[k]['status']==v['status'] and tasks[k]['record']['title']==v['record']['title'] for k,v in original['schedule']['tables']['tasks'].items()),'4 scheduled tasks with statuses')
+    check(all(f.read_bytes().startswith(b) for f,b in sessions.items()),'all original messages retained')
     check(marker.read_text()=='offline fixture','file preserved')
     versions={k:v['unit']['version'] for k,v in state.items()}
     print('Storage versions',versions,flush=True)
     return versions
-original={k:json.loads(b) for k,b in snapshots().items()}
 def install(archive,version):
     dest=temp/version
     dest.mkdir()
@@ -89,6 +96,10 @@ def install(archive,version):
 def exercise(exe,phase):
     print('Launching',phase,flush=True)
     env={k:os.environ[k] for k in ('HOME','USER','TMPDIR','LOGNAME','LANG','PATH','SHELL') if k in os.environ}
+    env['DSH_TELEMETRY_DISABLED']='1'
+    env['QINGCLAW_AUTO_DIAGNOSTICS']='0'
+    env['NO_PROXY']='localhost,127.0.0.1,::1'
+    env['HTTP_PROXY']=env['HTTPS_PROXY']='http://127.0.0.1:1'
     journal=temp/(phase+'-journals')
     env['DSH_DESKTOP_UPDATE_JOURNAL_DIR']=str(journal)
     with (temp/(phase+'.log')).open('wb') as logfile:
@@ -101,7 +112,7 @@ def exercise(exe,phase):
                 time.sleep(2)
                 visible=sp.run(['./check-window',str(proc.pid)],capture_output=True,text=True,timeout=8)
                 entries=[json.loads(line) for path in journal.glob('*.jsonl') for line in path.read_bytes().splitlines() if line.endswith(b'}')]
-                ready=any(e.get('pid')==proc.pid and e['version']==(old if phase=='old' else new) and e['event']=='workspace-ready' for e in entries)
+                ready=any(e.get('pid')==proc.pid and e['version']==(old if phase in ('init','old') else new) and e['event']=='workspace-ready' for e in entries)
                 if any(e['event']=='workspace-failed' for e in entries):
                     break
                 if ready and visible.returncode==0:
@@ -109,7 +120,11 @@ def exercise(exe,phase):
                     break
             time.sleep(8)
             check(proc.poll() is None,'process still running '+phase)
-            report['tests'].append({'phase':phase,'window':window,'ready':ready,'storage':inspect()})
+            report['tests'].append({'phase':phase,'window':window,'ready':ready})
+            print('Observed',phase,window,ready,flush=True)
+            save()
+            if phase!='init':
+                report['tests'][-1]['storage']=inspect()
             save()
             check(ready,'workspace ready '+phase)
             check(window and sp.run(['./check-window',str(proc.pid)]).returncode==0,'visible native window '+phase)
@@ -119,6 +134,9 @@ def exercise(exe,phase):
                 proc.wait(timeout=30)
             time.sleep(3)
 exe=install(first,old)
+exercise(exe,'init')
+sessions=seed_legacy()
+original={k:json.loads(b) for k,b in snapshots().items()}
 exercise(exe,'old')
 baseline=snapshots()
 check(all(v==2 for v in inspect().values()),'legacy input')
