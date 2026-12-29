@@ -134,6 +134,117 @@ function Install-Silent([string]$Path,[string]$Flags) {
     $p=Invoke-InstalledProcess $Path $Flags
     Require ($p.WaitForExit(300000) -and $p.ExitCode -eq 0) 'NSIS failed or timed out'
 }
+# Match session-persistence-jsonl/src/format.ts projectKey. Each UTF-16
+# code unit is encoded independently, including each half of a surrogate pair.
+function Get-SessionProjectKey([string]$Cwd) {
+    $slug=''
+    $separator=$false
+    foreach ($c in $Cwd.ToCharArray()) {
+        if ($c -in @('/','\',':')) {
+            if (!$separator) { $slug+='-' }
+            $separator=$true
+        } else {
+            if ($c -cmatch '^[A-Za-z0-9._-]$') { $slug+=$c }
+            else { $slug+='~'+([int]$c).ToString('X4') }
+            $separator=$false
+        }
+    }
+    $slug=$slug.TrimStart('-')
+    if (!$slug) { $slug='root' }
+    return '--'+$slug.Substring(0,[Math]::Min(251,$slug.Length))+'--'
+}
+# Native Node 24 codec. First frame must contain the header line only.
+# Pipe synthetic bytes through stdin. No project names or message text in arguments.
+function Convert-SessionFrames([byte[]]$Bytes,[ValidateSet('encode','decode')][string]$Mode) {
+    $codec=@'
+const {readFileSync}=require('node:fs')
+const {constants,zstdCompressSync,zstdDecompressSync}=require('node:zlib')
+const input=Buffer.from(readFileSync(0,'utf8').trim(),'base64')
+const frame=b=>zstdCompressSync(b,{params:{[constants.ZSTD_c_checksumFlag]:1}})
+let output
+if (process.argv[1]==='encode') {
+  const pos=input.indexOf(10)+1
+  if (pos<2 || pos>=input.length || input.at(-1)!==10) throw Error('Invalid synthetic framing')
+  const header=input.subarray(0,pos), body=input.subarray(pos)
+  const first=frame(header), second=frame(body)
+  if (!zstdDecompressSync(first).equals(header) || !zstdDecompressSync(second).equals(body)) throw Error('Frame verification failed')
+  output=Buffer.concat([first,second])
+} else {
+  output=zstdDecompressSync(input)
+}
+process.stdout.write(output.toString('base64'))
+'@
+    $result=[Convert]::ToBase64String($Bytes) | & node --input-type=commonjs -e $codec $Mode 2>$null
+    Require ($LASTEXITCODE -eq 0 -and $result) 'Zstandard session conversion failed'
+    return ,([Convert]::FromBase64String($result))
+}
+function Test-SyntheticSessions([string]$Step,$Legacy) {
+    $script:report.stage='sessions-'+$Step
+    $templates=Join-Path $PSScriptRoot 'sessions'
+    if (Test-Path -LiteralPath (Join-Path $templates 'templates') -PathType Container) {
+        $templates=Join-Path $templates 'templates'
+    }
+    $summary=[ordered]@{count=0;prefixMatches=0;messageMatches=0;passed=$false}
+    $script:report['sessions'+$Step]=$summary
+    $seen=[Collections.Generic.HashSet[string]]::new()
+    $utf8=[Text.UTF8Encoding]::new($false,$true)
+    foreach ($row in $Legacy.tables.workspaces.Values) {
+        $dir=[IO.Path]::GetFileName($row.path)
+        Require ($dir -cin @('草拟-副本','案件📁','案卷 A') -and $row.path -ceq (Join-Path $project $dir)) 'Unexpected synthetic workspace'
+        $projectKey=Get-SessionProjectKey $row.path
+        $escaped=ConvertTo-Json -Compress -InputObject $row.path
+        foreach ($sid in $row.sessionIds) {
+            Require ($sid -cmatch '^sess-[0-2]-[0-2]$' -and $seen.Add($sid)) 'Unexpected synthetic session identity'
+            $name=Join-Path $sid 'session.v4.jsonl'
+            $raw=[IO.File]::ReadAllText((Join-Path $templates $name),$utf8)
+            # Replace the entire quoted cwd, including the final slash in the template.
+            $raw=$raw.Replace(('"@@ROOT@@/'+$dir+'"'),$escaped)
+            Require (!$raw.Contains('@@ROOT@@')) 'Unresolved path in session template'
+            $raw=($raw -replace '\r\n?',([string][char]10)).TrimEnd([char]10)+[char]10
+            $lines=@($raw -split '\r?\n' | Where-Object { $_.Length -gt 0 })
+            Require ($lines.Count -eq 4) 'Unexpected template row count'
+            $header=ConvertFrom-Json -InputObject $lines[0] -AsHashtable
+            $message=ConvertFrom-Json -InputObject $lines[2] -AsHashtable
+            Require ($header.type -ceq 'session' -and $header.version -eq 4 -and $header.id -ceq $sid -and $header.cwd -ceq $row.path -and
+                     $message.type -ceq 'user/message' -and $message.data.role -ceq 'user' -and $message.data.id -and
+                     $message.data.content.Count -eq 1 -and $message.data.content[0].type -ceq 'text' -and
+                     $message.data.content[0].text -ceq ('升级测试 · '+$sid)) 'Unexpected synthetic session content'
+            $file=Join-Path (Join-Path (Join-Path $dshRoot 'sessions') $projectKey) ($name+'.zstd')
+            $expected=Convert-SessionFrames ($utf8.GetBytes($raw)) 'encode'
+            if ($Step -ceq 'Seeded') {
+                $folder=[IO.Path]::GetDirectoryName($file)
+                Require (!(Test-Path -LiteralPath $folder)) 'Existing session folder in fresh fixture'
+                [void][IO.Directory]::CreateDirectory($folder)
+                $stream=[IO.File]::Open($file,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                try { $stream.Write($expected,0,$expected.Length); $stream.Flush($true) }
+                finally { $stream.Dispose() }
+            }
+            $actual=[IO.File]::ReadAllBytes($file)
+            $prefix=$actual.Length -ge $expected.Length -and
+                [Convert]::ToBase64String($actual,0,$expected.Length) -ceq [Convert]::ToBase64String($expected)
+            if ($Step -cne 'AfterLaunch') {
+                Require ($prefix -and $actual.Length -eq $expected.Length) 'Session bytes changed before launch'
+            }
+            $plaintext=Convert-SessionFrames $actual 'decode'
+            $events=@($utf8.GetString($plaintext) -split '\r?\n' | Where-Object { $_.Length -gt 0 })
+            $meta=ConvertFrom-Json -InputObject $events[0] -AsHashtable
+            Require ($meta.type -ceq 'session' -and $meta.version -eq 4 -and $meta.id -ceq $sid -and $meta.cwd -ceq $row.path) 'Session header mismatch'
+            $found=$false
+            foreach ($line in $events) {
+                $event=ConvertFrom-Json -InputObject $line -AsHashtable
+                if ($event.type -ceq 'user/message' -and $event.data.id -ceq $message.data.id -and $event.data.role -ceq 'user' -and
+                    $event.data.content.Count -eq 1 -and $event.data.content[0].type -ceq 'text' -and
+                    $event.data.content[0].text -ceq $message.data.content[0].text) { $found=$true; break }
+            }
+            Require $found 'Expected original user message not found'
+            if ($prefix) { $summary.prefixMatches++ }
+            $summary.messageMatches++
+            $summary.count++
+        }
+    }
+    Require ($seen.Count -eq 9 -and $summary.count -eq 9 -and $summary.messageMatches -eq 9) 'Expected nine original session messages'
+    $summary.passed=$true
+}
 function Write-Fixture {
     [void][IO.Directory]::CreateDirectory($store)
     $hashes=@{}
@@ -162,6 +273,7 @@ function Write-Fixture {
         $hashes[$unit]=Hash256 $file
     }
     [IO.File]::WriteAllText($sentinel,[guid]::NewGuid().ToString())
+    Test-SyntheticSessions 'Seeded' (Read-JsonFile (Join-Path $store 'workspace.json'))
     $hashes.marker=Hash256 $sentinel
     return $hashes
 }
@@ -178,6 +290,7 @@ function Check-Migration($Hashes) {
         if ($match) { $before[$unit]=Read-JsonFile $file }
     }
     Require ($before.Count -eq 2) 'Missing or changed pre-migration backup'
+    Test-SyntheticSessions 'AfterLaunch' $before.workspace
     $script:report.stage='check-workspace'
     $current=Read-JsonFile (Join-Path $store 'workspace.json')
     Require ($current.unit.name -ceq 'workspace' -and $current.unit.version -eq 3) 'Workspace migration missing'
@@ -256,6 +369,7 @@ function Upgrade-Test {
         Require ((Hash256 (Join-Path $store ($unit+'.json'))) -ceq $hashes[$unit]) 'Installer changed legacy fixture'
     }
     Require ((Hash256 $sentinel) -ceq $hashes.marker) 'Installer changed marker'
+    Test-SyntheticSessions 'AfterInstall' (Read-JsonFile (Join-Path $store 'workspace.json'))
     $script:report.legacyBytesPreserved=$true
 }
 function Launch-Test([bool]$New) {
