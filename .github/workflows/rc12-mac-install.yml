@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, image: macos-15, attempt: '1' }
+          - { arch: arm64, image: macos-26, attempt: '1' }
           - { arch: x64, image: macos-26-intel, attempt: '1' }
     runs-on: ${{ matrix.image }}
     env:

@@ -48,7 +48,7 @@ temp=Path(os.environ['RUNNER_TEMP'])/'mac-smoke'
 temp.mkdir()
 app.parent.mkdir(exist_ok=True)
 check(not app.exists() and not data.exists(),'clean account')
-seed=temp/'test-projects'
+seed=(temp/'test-projects').resolve()
 for p in ['草拟-副本','案件📁','案卷 A','未加入的项目']:
     (seed/p).mkdir(parents=True)
 marker=seed/'案卷 A'/'笔记.txt'
@@ -88,14 +88,17 @@ def inspect():
         if log:
             probe='''const b=require("node:fs").readFileSync(process.argv[1]);
 const [h,...events]=require("node:zlib").zstdDecompressSync(b).toString().trim().split(/\\r?\\n/).map(x=>JSON.parse(x))
-console.log(JSON.stringify({seeded:h.isSeeded,types:events.map(x=>x.type),headerKeys:Object.keys(h)}))'''
+console.log(JSON.stringify({seeded:h.isSeeded,scheduleInbox:events.some(e=>e.type==='agent/inbox/spliced' && (e.data?.inserted||[]).some(i=>i.source?.kind==='schedule')),types:events.map(x=>x.type),headerKeys:Object.keys(h)}))'''
             info.update(json.loads(sp.check_output(['node','-e',probe,str(log[0])])))
         extras.append(info)
     print('Additional sessions',json.dumps(extras),flush=True)
     report['tests'][-1].update({'extras':extras,'originalMessages':9})
     save()
-    check(all(not {'turn/start','user/message','assistant/message'}.intersection(x.get('types',[])) for x in extras),
+    check(all(not x.get('scheduleInbox') and not {'turn/start','user/message','assistant/message'}.intersection(x.get('types',[])) for x in extras),
           'no extra turns or messages')
+    for key,t in original['schedule']['tables']['tasks'].items():
+        check(all(t.get(f)==tasks[key].get(f) for f in ('lastDelivery','pendingDelivery','involvedSessionIds'))
+              and t['deliveryHistory']['records']==tasks[key]['deliveryHistory']['records'],'no new delivery for '+key)
     check(all(t['record']['scheduledAt'].startswith('2099-') for k,t in tasks.items() if k in original['schedule']['tables']['tasks']),
           'future dates retained')
     for key in ('pinnedSessionIds','archivedSessionIds'):
@@ -155,8 +158,22 @@ def exercise(exe,phase):
             check(window and sp.run(['./check-window',str(proc.pid)]).returncode==0,'visible native window '+phase)
         finally:
             if proc.poll() is None:
-                proc.terminate()
-                proc.wait(timeout=30)
+                stop='appkit'
+                try:
+                    sp.run(['./check-window',str(proc.pid),'quit'],timeout=8)
+                    proc.wait(timeout=35)
+                except sp.TimeoutExpired:
+                    stop='termination-signal'
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=20)
+                    except sp.TimeoutExpired:
+                        stop='forced-stop'
+                        proc.kill()
+                        proc.wait(timeout=15)
+                print('Shutdown',phase,stop,proc.returncode,flush=True)
+                report.setdefault('shutdown',{})[phase]=[stop,proc.returncode]
+                save()
             time.sleep(3)
 exe=install(first,old)
 exercise(exe,'init')
