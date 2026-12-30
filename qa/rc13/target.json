@@ -1,0 +1,8 @@
+{
+  "version": "0.4.0-rc.1.3",
+  "builder": "524eeef5778ed01c1e5892d2570e718a2626522d",
+  "client": "426c85f2a31b2fd2b38c64a7318e8114939fbda8",
+  "ocr": "e81e1c3f0ece0f1d102cf8282f8e46d93b2a79024e437a53ff06d1d6a8ac9ecc",
+  "macos": "52682184144",
+  "windows": "52682189782"
+}
