@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, image: macos-26 }
+          - { arch: arm64, image: macos-15 }
           - { arch: x64, image: macos-26-intel }
     runs-on: ${{ matrix.image }}
     steps:
