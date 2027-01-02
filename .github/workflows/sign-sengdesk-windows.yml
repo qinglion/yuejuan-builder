@@ -15,24 +15,24 @@ jobs:
     permissions:
       contents: write # Read and return assets in an unpublished draft.
     env:
-      DRAFT: '507727377'
+      DRAFT: '507882582'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-      - name: Validate approved Windows component and test
+      - name: Validate approved Windows viewer and core library
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" | jq -e 'select(.draft == true)' > draft.json
-          for name in panel-core.exe panel-smoke.mjs; do
+          for name in SengDeskViewer.exe librustdesk.dll; do
             asset=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .id' draft.json)
             gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > "$name"
           done
-          echo '7b3a7358c2d3862cc7c3c63a5dd5212f9e00350c2a777dd9a43b4c87c6b6ad90  panel-core.exe' | sha256sum -c -
-          echo 'df60cbc3d099ff3a012ec481ca481c00695d9879ead66f266657d6fae7125e6c  panel-smoke.mjs' | sha256sum -c -
+          echo '6f61504da9ef497e82cfb7f28de39de519780554c7beb7c63f9aaf7735bd0f0d  SengDeskViewer.exe' | sha256sum -c -
+          echo '1a7a84a045f6de7aae10885ecc6b7a4cfa64ed042e23c8c88dd1775886174f72  librustdesk.dll' | sha256sum -c -
       - name: Set up SSL.com CodeSignTool
         uses: sslcom/esigner-codesign@b7f8ff36fc0de8690fbbab8e5b4421d29802f747
         with:
@@ -40,7 +40,7 @@ jobs:
           environment_name: PROD
           signing_method: v1
           clean_logs: true
-      - name: Sign the plugin binary with timestamp
+      - name: Sign both Windows components with timestamps
         shell: pwsh
         env:
           ES_USERNAME: ${{ secrets.ES_USERNAME }}
@@ -49,25 +49,31 @@ jobs:
           ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
         run: |
           New-Item -ItemType Directory -Path unsigned | Out-Null
-          Move-Item panel-core.exe unsigned/
+          Move-Item SengDeskViewer.exe,librustdesk.dll unsigned/
           node --input-type=module -e "import signer from './scripts/esigner-windows.cjs'; await signer.submitBatch('unsigned','signed')"
-      - name: Verify publisher and run isolated loopback test
+      - name: Verify publisher and timestamps
         shell: pwsh
         run: |
-          Move-Item signed/panel-core.exe .
-          $sig = Get-AuthenticodeSignature -LiteralPath .\panel-core.exe
           $expected = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content scripts/qingclaw/windows-publisher.pem -Raw))
-          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $expected.Thumbprint -or !$sig.TimeStamperCertificate) {
-            throw "Unexpected publisher or timestamp (Authenticode status $($sig.Status))"
+          foreach ($name in 'SengDeskViewer.exe','librustdesk.dll') {
+            $sig = Get-AuthenticodeSignature -LiteralPath "signed/$name"
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $expected.Thumbprint -or !$sig.TimeStamperCertificate) {
+              throw "Unexpected publisher or timestamp for $name (Authenticode status $($sig.Status))"
+            }
+            (Get-FileHash -Algorithm SHA256 "signed/$name").Hash
           }
-          (Get-FileHash -Algorithm SHA256 .\panel-core.exe).Hash
-          node panel-smoke.mjs ./panel-core.exe
-      - name: Return signed binary to the same draft
+      - name: Return both signed files to the same draft
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" --jq .draft | grep -qx true
-          gh api --method POST -H 'Content-Type: application/octet-stream' --input panel-core.exe \
-            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT/assets?name=signed-win.exe" --jq .digest
+          for pair in SengDeskViewer.exe:signed-viewer.exe librustdesk.dll:signed-core.dll; do
+            name=${pair%:*}
+            target=${pair#*:}
+            remote=$(gh api --method POST -H 'Content-Type: application/octet-stream' --input "signed/$name" \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT/assets?name=$target" --jq .digest)
+            test "$remote" = "sha256:$(sha256sum "signed/$name" | cut -d' ' -f1)"
+            echo "$target $remote"
+          done
