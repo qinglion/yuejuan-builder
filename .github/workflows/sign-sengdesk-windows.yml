@@ -1,0 +1,70 @@
+name: Sign SengDesk for Windows
+on:
+  push:
+    branches: ['ci/sengdesk-sign-*']
+    paths: ['.github/workflows/sign-sengdesk-windows.yml']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sign:
+    if: github.repository == 'qinglion/yuejuan-builder' && startsWith(github.ref, 'refs/heads/ci/sengdesk-sign-')
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      contents: write # Read and return assets in an unpublished draft.
+    env:
+      DRAFT: '507469897'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Validate approved Windows component and test
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" | jq -e 'select(.draft == true)' > draft.json
+          for name in panel-core.exe panel-smoke.mjs; do
+            asset=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .id' draft.json)
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > "$name"
+          done
+          echo 'f3b8e0215d8f2e4519e7c074a21a4a64943c0e88b7033e08ded72f5581701be4  panel-core.exe' | sha256sum -c -
+          echo 'cdb116766847407eb8efb20338d68e0d7babc7c2bd7ecee9f24b5915e488f7e6  panel-smoke.mjs' | sha256sum -c -
+      - name: Set up SSL.com CodeSignTool
+        uses: sslcom/esigner-codesign@b7f8ff36fc0de8690fbbab8e5b4421d29802f747
+        with:
+          command: --version
+          environment_name: PROD
+          signing_method: v1
+          clean_logs: true
+      - name: Sign the plugin binary with timestamp
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          CREDENTIAL_ID: ${{ secrets.CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: |
+          node -e "require('./scripts/esigner-windows.cjs')({path:'panel-core.exe',hash:'sha256'})"
+      - name: Verify publisher and run isolated loopback test
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature -LiteralPath .\panel-core.exe
+          $expected = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content scripts/qingclaw/windows-publisher.pem -Raw))
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $expected.Thumbprint -or !$sig.TimeStamperCertificate) {
+            throw 'Unexpected Windows signature, publisher or timestamp'
+          }
+          (Get-FileHash -Algorithm SHA256 .\panel-core.exe).Hash
+          node panel-smoke.mjs ./panel-core.exe
+      - name: Return signed binary to the same draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" --jq .draft | grep -qx true
+          gh api --method POST -H 'Content-Type: application/octet-stream' --input panel-core.exe \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT/assets?name=signed-win.exe" --jq .digest
