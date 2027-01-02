@@ -48,14 +48,17 @@ jobs:
           CREDENTIAL_ID: ${{ secrets.CREDENTIAL_ID }}
           ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
         run: |
-          node -e "require('./scripts/esigner-windows.cjs')({path:'panel-core.exe',hash:'sha256'})"
+          New-Item -ItemType Directory -Path unsigned | Out-Null
+          Move-Item panel-core.exe unsigned/
+          node --input-type=module -e "import signer from './scripts/esigner-windows.cjs'; await signer.submitBatch('unsigned','signed')"
       - name: Verify publisher and run isolated loopback test
         shell: pwsh
         run: |
+          Move-Item signed/panel-core.exe .
           $sig = Get-AuthenticodeSignature -LiteralPath .\panel-core.exe
           $expected = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content scripts/qingclaw/windows-publisher.pem -Raw))
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $expected.Thumbprint -or !$sig.TimeStamperCertificate) {
-            throw 'Unexpected Windows signature, publisher or timestamp'
+            throw "Unexpected publisher or timestamp (Authenticode status $($sig.Status))"
           }
           (Get-FileHash -Algorithm SHA256 .\panel-core.exe).Hash
           node panel-smoke.mjs ./panel-core.exe
