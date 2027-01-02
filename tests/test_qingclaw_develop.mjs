@@ -142,6 +142,13 @@ function fixture() {
   const get = url => {
     assert.ok(url.startsWith(origin))
     const key = url.slice(origin.length)
+    if (state.interrupt === key) {
+      state.interrupt = null
+      return { status: 200, body: (async function * () {
+        yield Buffer.from('partial')
+        throw new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } })
+      })() }
+    }
     return new Response(key === state.corrupt ? 'corrupt' : objects.get(key), { headers: { 'cache-control': 'no-store' } })
   }
   state.store = ossStore({ OSS_BUCKET_NAME: 'fake', OSS_ENDPOINT: 'fake.invalid', OSS_ACCESS_KEY_ID: 'fake', OSS_ACCESS_KEY_SECRET: 'fake' }, execute, get)
@@ -196,6 +203,10 @@ try {
     await assert.rejects(distribute(candidate, f.store))
     assert.equal(f.writes.length, 0)
   }
+  const interrupted = fixture()
+  interrupted.interrupt = candidate.files[0].key
+  await distribute(candidate, interrupted.store)
+  assert.deepEqual(interrupted.writes.slice(8), feeds)
   const stale = fixture()
   stale.corrupt = candidate.files.at(-1).key
   await assert.rejects(distribute(candidate, stale.store))

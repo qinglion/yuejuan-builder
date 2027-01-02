@@ -57,12 +57,21 @@ export function ossStore(env = process.env, execute = spawnSync, request = fetch
       put(key, text, 'application/x-yaml', 'no-store, no-cache, must-revalidate')
     },
     async publicHash(key, feed) {
-      const response = await request(origin + key, { redirect: 'error', signal: AbortSignal.timeout(600_000) })
-      assert.equal(response.status, 200, key)
-      if (feed) assert.match(response.headers.get('cache-control') || '', /no-(store|cache)/i)
-      const hash = createHash('sha256')
-      for await (const chunk of response.body) hash.update(chunk)
-      return hash.digest('hex')
+      for (let retry = 0; ; retry++) {
+        try {
+          const response = await request(origin + key, {
+            redirect: 'error', signal: AbortSignal.timeout(600_000), headers: { connection: 'close' },
+          })
+          assert.equal(response.status, 200, key)
+          if (feed) assert.match(response.headers.get('cache-control') || '', /no-(store|cache)/i)
+          const hash = createHash('sha256')
+          for await (const chunk of response.body) hash.update(chunk)
+          return hash.digest('hex')
+        } catch (error) {
+          if (retry >= 3 || !['UND_ERR_SOCKET', 'UND_ERR_RES_CONTENT_LENGTH_MISMATCH'].includes(error.cause?.code)) throw error
+          console.warn('Connection closed while verifying', key, 'restarting download', retry + 1)
+        }
+      }
     },
   }
 }
