@@ -61,6 +61,10 @@ def stage(profile, version, archive, dest):
     expected = dict(CFBundleName=name, CFBundleDisplayName=name, CFBundleExecutable=exe,
                     CFBundleIdentifier=identifier, CFBundlePackageType="APPL", CFBundleIconFile=icon,
                     CFBundleVersion=version, CFBundleShortVersionString=version, LSUIElement=True)
+    if profile == "sengdesk" and tuple(map(int, version.split("."))) >= (0, 6, 2):
+        # The localized macOS helper used build 1, ahead of the old 0.x releases.
+        major, minor, patch = version.split(".")
+        expected["CFBundleVersion"] = f"{int(major) + 1}.{minor}.{patch}"
     if profile == "clawpal":
         expected.update(CFBundleInfoDictionaryVersion="6.0", LSMinimumSystemVersion="13.0",
                         NSHighResolutionCapable=True, ClawPalIconSHA256=hashlib.sha256((dest / artwork).read_bytes()).hexdigest())
