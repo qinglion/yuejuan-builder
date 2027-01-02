@@ -19,7 +19,7 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/clawpal-sign-') ||
                                         startsWith(github.ref, 'refs/heads/ci/sengdesk-sign-'))))
-    runs-on: macos-26
+    runs-on: ${{ github.ref == 'refs/heads/ci/sengdesk-sign-063' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     permissions:
       contents: write # Read and return assets in the same unpublished draft.
