@@ -4,6 +4,8 @@ set -euo pipefail
 umask 077
 script_dir=$(cd "$(dirname "$0")" && pwd)
 profile=$1
+spec="$script_dir/$profile-macos.json"
+validator=$profile
 case "$profile" in
   sengdesk)
     app=SengDesk.app
@@ -11,6 +13,13 @@ case "$profile" in
     exe=panel-core
     input=darwin-arm64.zip
     components=("$app" permission-guide)
+    if [[ -f "$spec" ]] && jq -e '.viewer == true' "$spec" >/dev/null; then
+      validator=sengdesk-viewer
+      bundle=com.sengclaw.sengdesk.viewer
+      exe=SengDeskViewer
+      input=viewer-mac.zip
+      components=("$app")
+    fi
     ;;
   clawpal)
     app=ClawPal.app
@@ -26,14 +35,13 @@ if [[ "$2" == check ]]; then
   # Local, offline preflight. Never opens a keychain or calls GitHub.
   temp=$(mktemp -d)
   trap 'rm -rf "$temp"' EXIT
-  python3 "$script_dir/verify-plugin-macos.py" "$profile" "$3" "$4" "$temp/payload"
+  python3 "$script_dir/verify-plugin-macos.py" "$validator" "$3" "$4" "$temp/payload"
   shasum -a 256 "$4"
   exit
 fi
 
 [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == qinglion/yuejuan-builder ]]
 [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/ci/"$profile"-sign-* ]]
-spec="$script_dir/$profile-macos.json"
 release=$(jq -er '.draft | numbers | select(. > 0 and . == floor)' "$spec")
 digest=$(jq -er '.sha256 | select(test("^[0-9a-f]{64}$"))' "$spec")
 version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$spec")
@@ -50,7 +58,7 @@ prepare)
   asset=$(verify_draft)
   gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > input.zip
   echo "$digest  input.zip" | shasum -a 256 -c -
-  python3 "$script_dir/verify-plugin-macos.py" "$profile" "$version" input.zip payload
+  python3 "$script_dir/verify-plugin-macos.py" "$validator" "$version" input.zip payload
   ;;
 sign)
   cd payload
@@ -75,11 +83,23 @@ sign)
     codesign --verify --strict --all-architectures -R="identifier \"$identifier\" and anchor apple generic and certificate leaf[subject.OU] = \"$CERTIFICATE_OSX_TEAM_ID\"" "$target"
     codesign -dv --verbose=4 "$target" 2>&1 | grep '^Timestamp='
   }
-  if [[ "$profile" == sengdesk ]]; then
+  if [[ "$validator" == sengdesk-viewer ]]; then
+    frameworks="$app/Contents/Frameworks"
+    sign_component "$frameworks/liblibrustdesk.dylib" "$bundle.core"
+    for framework in "$frameworks"/*.framework; do
+      framework_id=$(plutil -extract CFBundleIdentifier raw -o - "$framework/Versions/A/Resources/Info.plist")
+      sign_component "$framework" "$framework_id"
+    done
+  elif [[ "$profile" == sengdesk ]]; then
     sign_component permission-guide com.sengclaw.sengdesk.permission-guide
   fi
   sign_component "$app" "$bundle"
-  zip -q -r ../submit.zip "${components[@]}"
+  if [[ "$validator" == sengdesk-viewer ]]; then
+    codesign --verify --deep --strict --all-architectures "$app"
+    ditto -c -k --norsrc --keepParent "$app" ../submit.zip
+  else
+    zip -q -r ../submit.zip "${components[@]}"
+  fi
   xcrun notarytool submit ../submit.zip --apple-id "$CERTIFICATE_OSX_ID" --password "$CERTIFICATE_OSX_APP_PASSWORD" \
     --team-id "$CERTIFICATE_OSX_TEAM_ID" --wait --timeout 25m --output-format json > ../notary.json
   jq -er '.status' ../notary.json
@@ -88,7 +108,11 @@ sign)
   xcrun stapler validate "$app"
   codesign --verify --strict --all-architectures "$app"
   spctl --assess --type execute "$app"
-  zip -Xq -r ../signed-mac.zip "${components[@]}"
+  if [[ "$validator" == sengdesk-viewer ]]; then
+    ditto -c -k --norsrc --keepParent "$app" ../signed-mac.zip
+  else
+    zip -Xq -r ../signed-mac.zip "${components[@]}"
+  fi
   shasum -a 256 "$app/Contents/MacOS/$exe"
   ;;
 return)
